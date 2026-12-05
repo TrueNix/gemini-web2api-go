@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chrome 158 vs gemini-web2api-go — fingerprint comparison</title>
+<style>
+:root{
+  --bg:#f4f7fb; --card:#fff; --ink:#1b1f24; --muted:#5b6573; --line:#e3e8ef;
+  --blue:#1a73e8; --green:#188038; --green-bg:#e6f4ea; --red:#c5221f; --red-bg:#fce8e6;
+  --amber:#a15c00; --amber-bg:#fef3e0; --purple:#6b3fd4; --purple-bg:#efe9ff;
+  --teal:#0b7a75; --orange:#b45309;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.5;
+     -webkit-font-smoothing:antialiased;padding:34px 0 60px}
+.page{width:1380px;margin:0 auto}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+
+/* hero */
+.hero{background:linear-gradient(135deg,#0f172a 0%,#172554 55%,#1e3a8a 100%);
+      color:#fff;border-radius:24px;padding:34px 40px 30px;position:relative;overflow:hidden}
+.hero:after{content:"";position:absolute;right:-120px;top:-140px;width:430px;height:430px;
+      background:radial-gradient(circle,rgba(96,165,250,.28),transparent 62%);border-radius:50%}
+.kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#93c5fd;font-weight:600}
+.hero h1{font-size:38px;line-height:1.15;font-weight:650;letter-spacing:-.02em;margin:9px 0 7px}
+.hero h1 span{color:#93c5fd}
+.hero .sub{color:#cbd5e1;font-size:14.5px;max-width:880px}
+.verdict{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;
+      font-size:13px;font-weight:600;border:1px solid transparent}
+.pill.bad{background:rgba(248,113,113,.16);color:#fecaca;border-color:rgba(248,113,113,.4)}
+.pill.good{background:rgba(74,222,128,.13);color:#bbf7d0;border-color:rgba(74,222,128,.35)}
+.pill.neutral{background:rgba(255,255,255,.08);color:#dbeafe;border-color:rgba(255,255,255,.18)}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor;display:inline-block}
+
+/* stat cards */
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin:18px 0 14px}
+.stat{background:var(--card);border-radius:18px;padding:16px 18px;box-shadow:0 1px 2px rgba(16,24,40,.05);
+      border-top:4px solid var(--line)}
+.stat.good{border-top-color:var(--green)} .stat.bad{border-top-color:var(--red)}
+.stat.warn{border-top-color:#f59e0b} .stat.info{border-top-color:var(--blue)}
+.stat .k{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.stat .v{font-size:17px;font-weight:650;margin:6px 0 3px;letter-spacing:-.01em}
+.stat .s{font-size:11.5px;color:var(--muted);line-height:1.35}
+.stat .v.good{color:var(--green)} .stat .v.bad{color:var(--red)} .stat .v.warn{color:var(--amber)}
+
+/* proxy banner */
+.banner{display:flex;gap:16px;align-items:flex-start;background:#fff7f6;border:1px solid #f3c2be;
+        border-radius:16px;padding:16px 20px;margin-bottom:26px}
+.banner .icon{width:34px;height:34px;border-radius:10px;background:var(--red-bg);color:var(--red);
+        display:grid;place-items:center;font-weight:800;flex:none}
+.banner b{color:var(--red)}
+.banner p{font-size:13px;color:#4b5563}
+
+/* sections */
+section{margin:26px 0}
+.sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+.sec-num{font-family:var(--mono);font-size:12px;color:var(--blue);font-weight:700;letter-spacing:.08em}
+.sec-head h2{font-size:20px;font-weight:650;letter-spacing:-.01em}
+.sec-head .hint{margin-left:auto;font-size:12px;color:var(--muted)}
+
+.card{background:var(--card);border-radius:18px;box-shadow:0 1px 2px rgba(16,24,40,.05);padding:20px 22px}
+.split{display:grid;grid-template-columns:1fr 74px 1fr;gap:0;align-items:stretch}
+.side{padding:4px 6px}
+.side.right{padding-left:18px}
+.side.left{padding-right:18px}
+.vs{display:grid;place-items:center;position:relative}
+.vs:before{content:"";position:absolute;top:4px;bottom:4px;left:50%;border-left:1px dashed #cbd5e1}
+.vs span{position:relative;background:#0f172a;color:#fff;width:44px;height:44px;border-radius:50%;
+         display:grid;place-items:center;font-size:11px;font-weight:800;letter-spacing:.06em;
+         border:4px solid var(--card)}
+.side h3{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:650;margin-bottom:4px}
+.side .who{font-size:11.5px;color:var(--muted);margin-bottom:12px}
+.avatar{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none}
+.avatar.chrome{background:conic-gradient(#ea4335 0 33%,#fbbc05 33% 66%,#34a853 66% 100%);
+               position:relative}
+.avatar.chrome:after{content:"";position:absolute;inset:8px;background:#4285f4;border-radius:50%;
+               border:3px solid #fff}
+.avatar.tool{background:#0f172a;color:#7dd3fc;font-family:var(--mono);font-size:11px;font-weight:700}
+.facts{display:flex;flex-direction:column;gap:7px;margin-top:12px}
+.fact{display:flex;align-items:baseline;gap:9px;font-size:12.5px}
+.fact .tick{width:17px;font-weight:800;flex:none;text-align:center}
+.tick.good{color:var(--green)} .tick.bad{color:var(--red)} .tick.warn{color:var(--amber)}
+.fact .v{color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0 2px}
+.chip{font-family:var(--mono);font-size:10.5px;padding:3px 7px;border-radius:6px;
+      background:#f1f5f9;color:#334155;border:1px solid #e2e8f0;white-space:nowrap}
+.chip.pseudo{background:#eef2f7;color:#64748b;border-color:#e2e8f0}
+.chip.ch{background:#f3e8ff;color:#6b21a8;border-color:#e9d5ff}
+.chip.fetch{background:#ccfbf1;color:#0f766e;border-color:#99f6e4}
+.chip.content{background:#dbeafe;color:#1e40af;border-color:#bfdbfe}
+.chip.ua{background:#1e293b;color:#e2e8f0;border-color:#334155}
+.chip.origin{background:#ffedd5;color:#9a3412;border-color:#fed7aa}
+.chip.enc{background:#fef3c7;color:#92400e;border-color:#fde68a}
+.chip.cookie{background:#fee2e2;color:#b91c1c;border-color:#fecaca}
+.chip.priority{background:#dcfce7;color:#166534;border-color:#bbf7d0}
+.chip.missing{background:#fff;color:var(--red);border:1px dashed #fca5a5}
+
+.match-board{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-top:14px}
+.match{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:10px 11px}
+.match .m-k{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.match .m-v{font-size:13px;font-weight:650;margin-top:3px;display:flex;gap:6px;align-items:center}
+.match.ok{border-color:#bbf7d0;background:#f0fdf4}
+.match.no{border-color:#fecaca;background:#fff7f6}
+
+/* generic table */
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;
+   letter-spacing:.05em;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid #eef2f7;vertical-align:top}
+tr:last-child td{border-bottom:none}
+td.chrome-cell{color:#334155}
+td.tool-cell{color:#7c2d12}
+.tag{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;
+     letter-spacing:.03em;text-transform:uppercase;border:1px solid transparent;margin-right:6px}
+.tag.ok{background:var(--green-bg);color:var(--green);border-color:#b7e1c1}
+.tag.diff{background:var(--red-bg);color:var(--red);border-color:#f5c2c0}
+.tag.check{background:var(--amber-bg);color:var(--amber);border-color:#f3d9a4}
+.tag.model{background:var(--purple-bg);color:var(--purple);border-color:#d9c9ff}
+.tag.certain{background:var(--red-bg);color:var(--red);border-color:#f5c2c0}
+.tag.likely{background:var(--amber-bg);color:var(--amber);border-color:#f3d9a4}
+.tag.no{background:var(--green-bg);color:var(--green);border-color:#b7e1c1}
+.note{color:var(--muted);font-size:11.5px}
+
+/* h2 settings */
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}
+.setbox{border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.setbox h4{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px}
+.kv{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11.5px;padding:3px 0;
+    border-bottom:1px dotted #e2e8f0}
+.kv:last-child{border-bottom:none}
+.kv b{font-weight:600}
+
+/* payload */
+.payload{display:block}
+.slotgrid{display:grid;grid-template-columns:repeat(20,1fr);gap:5px}
+.slot-tables{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:16px}
+.cell{height:27px;border-radius:6px;background:#eef2f7;border:1px solid #e2e8f0;position:relative}
+.cell b{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--mono);
+        font-size:9px;font-weight:700;color:#334155}
+.cell.match{background:#dcfce7;border-color:#86efac}
+.cell.bad{background:#fee2e2;border-color:#fca5a5}
+.cell.bad b{color:#991b1b}
+.cell.warn{background:#fef3c7;border-color:#fcd34d}
+.cell.warn b{color:#92400e}
+.cell.model{background:#ede9fe;border-color:#c4b5fd}
+.cell.model b{color:#5b21b6}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:10px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:5px;
+          vertical-align:-1px;border:1px solid rgba(0,0,0,.08)}
+.botguard{margin-top:14px;border:1px solid #f5c2c0;background:#fff7f6;border-radius:16px;padding:16px 18px}
+.botguard h4{font-size:13px;color:var(--red);display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.bg-row{display:grid;grid-template-columns:1fr 120px 1fr;gap:12px;align-items:center}
+.bg-box{background:#fff;border:1px solid #f3c2be;border-radius:12px;padding:10px 12px}
+.bg-box .lab{font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.bg-box .val{font-family:var(--mono);font-size:12px;margin-top:4px}
+.bg-arrow{text-align:center;color:var(--red);font-weight:800;font-size:18px}
+.bg-null{color:var(--red)}
+
+/* url */
+.urls{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.urlbox{background:#0f172a;color:#e2e8f0;border-radius:14px;padding:14px 16px;font-family:var(--mono);
+        font-size:11px;line-height:1.6;word-break:break-all}
+.urlbox .label{color:#7dd3fc;font-size:10px;letter-spacing:.08em;text-transform:uppercase;
+               font-family:var(--sans);font-weight:700;margin-bottom:7px}
+.urlbox .hl{color:#fca5a5}
+.urlbox .ok{color:#86efac}
+
+/* verdict */
+.verdict-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.vcard{border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#fff}
+.vcard .layer{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.vcard .res{font-size:15px;font-weight:650;margin:5px 0 4px}
+.vcard .why{font-size:11.5px;color:var(--muted);line-height:1.45}
+.probes{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.probe{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:9px;
+       padding:6px 10px;font-size:11.5px;font-family:var(--mono)}
+.probe b{font-weight:700}
+.probe.bad{background:#fff7f6;border-color:#fecaca;color:#991b1b}
+
+/* footer */
+.footer{margin-top:26px;color:var(--muted);font-size:11.5px;line-height:1.7}
+.footer a{color:var(--blue);text-decoration:none}
+.callout{background:#f8fafc;border:1px solid var(--line);border-radius:14px;padding:14px 16px;
+         font-size:12px;color:#475569;margin-top:12px}
+.callout b{color:var(--ink)}
+@media print{
+  body{background:#fff;padding:0}
+  .page{width:100%}
+  section{break-inside:avoid}
+  .hero{ -webkit-print-color-adjust:exact; print-color-adjust:exact }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="hero">
+  <div class="kicker">Fingerprint audit · 2026-12-05</div>
+  <h1>Real Chrome 158 <span>vs</span> gemini-web2api-go</h1>
+  <p class="sub">Anonymous Gemini session · direct tls-client (Chrome_146) and proxied Go transport ·
+     TLS ClientHello, HTTP/2, headers, cookies, and the ofs=0 request payload, captured on both sides.</p>
+  <div class="verdict">
+    <span class="pill bad"><i class="dot"></i>Detectable server-side: YES</span>
+    <span class="pill good"><i class="dot"></i>Hard-blocked: NO — 6/6 probes returned 200</span>
+    <span class="pill neutral">Proxied path: trivially distinguishable</span>
+  </div>
+</header>
+
+
+<div class="stats">
+  <div class="stat good"><div class="k">TLS set (direct)</div><div class="v good">Match</div>
+    <div class="s">15 ciphers · 17 extensions · 4 groups — identical to Chrome 158</div></div>
+  <div class="stat bad"><div class="k">TLS extension order</div><div class="v bad">Fixed</div>
+    <div class="s">Chrome shuffles every handshake: 44 unique orders / 44 connections</div></div>
+  <div class="stat good"><div class="k">HTTP/2 SETTINGS</div><div class="v good">Match (direct)</div>
+    <div class="s">tls-client copies Chrome exactly; proxied Go does not</div></div>
+  <div class="stat bad"><div class="k">Request headers</div><div class="v bad">3 of 11 hints</div>
+    <div class="s">no cookie · no priority · no zstd · alphabetical order</div></div>
+  <div class="stat bad"><div class="k">Request payload</div><div class="v bad">BotGuard nulled</div>
+    <div class="s">Chrome sends a 1.6 KB token + hash; tool sends nulls</div></div>
+</div>
+
+
+<div class="banner">
+  <div class="icon">!</div>
+  <p><b>If a proxy slot is configured, the TLS comparison is over before it starts.</b>
+  The tool switches to Go's <span class="mono">net/http</span> for proxied requests:
+  13 ciphers, 12 extensions, different groups, Go HTTP/2 SETTINGS, and a different
+  pseudo-header order. No normalization makes that look like Chrome.</p>
+</div>
+
+
+<section>
+  <div class="sec-head"><span class="sec-num">01</span><h2>TLS ClientHello</h2>
+    <span class="hint">direct path · tls-client Chrome_146 profile vs Chrome 158</span></div>
+  <div class="card">
+    <div class="split">
+      <div class="side left">
+        <h3><span class="avatar chrome"></span>Chrome 158</h3>
+        <div class="who">real Chromium · anonymous · through the capture proxy</div>
+        <div class="chips">
+          <span class="chip content">TLS 1.3</span><span class="chip content">15 ciphers</span>
+          <span class="chip content">17 extensions</span><span class="chip content">4 groups</span>
+          <span class="chip fetch">ALPN h2 / h1</span><span class="chip ch">11 sigalgs</span>
+          <span class="chip warn" style="background:#fef3c7;color:#92400e;border-color:#fde68a">random ext order</span>
+        </div>
+        <div class="facts">
+          <div class="fact"><span class="tick good">✓</span><span class="v">X25519MLKEM768 first, then x25519 / P-256 / P-384</span></div>
+          <div class="fact"><span class="tick good">✓</span><span class="v">ML-DSA <span class="mono">0x0904–0x0906</span> present</span></div>
+          <div class="fact"><span class="tick warn">~</span><span class="v">GREASE values + extension order change per connection</span></div>
+        </div>
+      </div>
+      <div class="vs"><span>VS</span></div>
+      <div class="side right">
+        <h3><span class="avatar tool">&gt;_</span>Tool (direct)</h3>
+        <div class="who">tls-client · profile Chrome_146 · same options as production</div>
+        <div class="chips">
+          <span class="chip content">TLS 1.3</span><span class="chip content">15 ciphers</span>
+          <span class="chip content">17 extensions</span><span class="chip content">4 groups</span>
+          <span class="chip fetch">ALPN h2 / h1</span><span class="chip missing">8 sigalgs</span>
+          <span class="chip missing">fixed ext order</span>
+        </div>
+        <div class="facts">
+          <div class="fact"><span class="tick good">✓</span><span class="v">Cipher / extension / group set identical to Chrome 158</span></div>
+          <div class="fact"><span class="tick bad">✗</span><span class="v">no ML-DSA sigalgs <span class="mono">0x0904–0x0906</span> (pre-Chrome-150 profile)</span></div>
+          <div class="fact"><span class="tick bad">✗</span><span class="v">same extension order on every connection</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="match-board">
+      <div class="match ok"><div class="m-k">Cipher set</div><div class="m-v">✓ identical</div></div>
+      <div class="match ok"><div class="m-k">Extension set</div><div class="m-v">✓ identical</div></div>
+      <div class="match ok"><div class="m-k">Groups</div><div class="m-v">✓ identical</div></div>
+      <div class="match no"><div class="m-k">Sigalgs</div><div class="m-v">✗ 8 vs 11</div></div>
+      <div class="match no"><div class="m-k">Ext. randomization</div><div class="m-v">✗ fixed</div></div>
+      <div class="match no"><div class="m-k">Proxied TLS</div><div class="m-v">✗ Go</div></div>
+    </div>
+    <div class="callout">
+      <b>Canonical fingerprint:</b> both direct TLS handshakes hash to
+      <span class="mono">0967a1d7…</span> when GREASE and extension order are normalized.
+      Chrome's raw JA3 is useless as a check — it was unique on <b>44 / 44</b> connections.
+      A JA4-style check that includes signature algorithms still separates the two.
+      Proxied Go: 13 ciphers, 12 extensions, X448/P-521 groups, no GREASE — a different species.
+    </div>
+  </div>
+</section>
+
+
+<section>
+  <div class="sec-head"><span class="sec-num">02</span><h2>HTTP/2 fingerprint</h2>
+    <span class="hint">SETTINGS, window, pseudo-header order, and the meaning of “header order”</span></div>
+  <div class="card">
+    <div class="settings">
+      <div class="setbox">
+        <h4>Chrome 158 · and tool direct</h4>
+        <div class="kv"><span>HEADER_TABLE_SIZE</span><b>65536</b></div>
+        <div class="kv"><span>ENABLE_PUSH</span><b>0</b></div>
+        <div class="kv"><span>INITIAL_WINDOW_SIZE</span><b>6291456</b></div>
+        <div class="kv"><span>MAX_HEADER_LIST_SIZE</span><b>262144</b></div>
+        <div class="kv"><span>connection WINDOW_UPDATE</span><b>15663105</b></div>
+        <div class="kv"><span>pseudo order</span><b>:method :authority :scheme :path</b></div>
+      </div>
+      <div class="setbox" style="border-color:#f3c2be;background:#fffafa">
+        <h4>Tool through proxy · Go stdlib</h4>
+        <div class="kv"><span>HEADER_TABLE_SIZE</span><b>4096 (default)</b></div>
+        <div class="kv"><span>ENABLE_PUSH</span><b>0</b></div>
+        <div class="kv"><span>INITIAL_WINDOW_SIZE</span><b>4194304</b></div>
+        <div class="kv"><span>MAX_HEADER_LIST_SIZE</span><b>10485760</b></div>
+        <div class="kv"><span>connection WINDOW_UPDATE</span><b>1073741824</b></div>
+        <div class="kv"><span>pseudo order</span><b>:authority :method :path :scheme</b></div>
+      </div>
+    </div>
+    <div style="margin-top:18px">
+      <div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:8px">
+        Request header order — what the server sees in HPACK</div>
+      <div class="chips" style="margin-bottom:6px"><span class="chip pseudo" title=":method">:method</span><span class="chip pseudo" title=":authority">:authority</span><span class="chip pseudo" title=":scheme">:scheme</span><span class="chip pseudo" title=":path">:path</span><span class="chip content" title="content-length">content-length</span><span class="chip ch" title="sec-ch-ua-full-version-list">sec-ch-ua-full-version-list</span><span class="chip ch" title="sec-ch-ua-platform">sec-ch-ua-platform</span><span class="chip ch" title="sec-ch-ua">sec-ch-ua</span><span class="chip ch" title="sec-ch-ua-bitness">sec-ch-ua-bitness</span><span class="chip ch" title="sec-ch-ua-model">sec-ch-ua-model</span><span class="chip ch" title="sec-ch-ua-mobile">sec-ch-ua-mobile</span><span class="chip ch" title="sec-ch-ua-form-factors">sec-ch-ua-form-factors</span><span class="chip ch" title="sec-ch-ua-wow64">sec-ch-ua-wow64</span><span class="chip ch" title="sec-ch-ua-arch">sec-ch-ua-arch</span><span class="chip ch" title="sec-ch-ua-full-version">sec-ch-ua-full-version</span><span class="chip ua" title="user-agent">user-agent</span><span class="chip content" title="content-type">content-type</span><span class="chip ch" title="sec-ch-ua-platform-version">sec-ch-ua-platform-version</span><span class="chip content" title="accept">accept</span><span class="chip origin" title="origin">origin</span><span class="chip fetch" title="sec-fetch-site">sec-fetch-site</span><span class="chip fetch" title="sec-fetch-mode">sec-fetch-mode</span><span class="chip fetch" title="sec-fetch-dest">sec-fetch-dest</span><span class="chip origin" title="referer">referer</span><span class="chip enc" title="accept-encoding">accept-encoding</span><span class="chip enc" title="accept-language">accept-language</span><span class="chip cookie" title="cookie">cookie</span><span class="chip priority" title="priority">priority</span></div>
+      <div class="muted" style="font-size:11.5px;margin:2px 0 12px">Chrome: request-specific order. POST starts with content-length, CH hints, UA, then content-type/accept/origin/…/cookie/priority.</div>
+      <div class="chips" style="margin-bottom:6px"><span class="chip pseudo" title=":method">:method</span><span class="chip pseudo" title=":authority">:authority</span><span class="chip pseudo" title=":scheme">:scheme</span><span class="chip pseudo" title=":path">:path</span><span class="chip content" title="accept">accept</span><span class="chip enc" title="accept-language">accept-language</span><span class="chip content" title="content-type">content-type</span><span class="chip origin" title="origin">origin</span><span class="chip origin" title="referer">referer</span><span class="chip ch" title="sec-ch-ua">sec-ch-ua</span><span class="chip ch" title="sec-ch-ua-mobile">sec-ch-ua-mobile</span><span class="chip ch" title="sec-ch-ua-platform">sec-ch-ua-platform</span><span class="chip fetch" title="sec-fetch-dest">sec-fetch-dest</span><span class="chip fetch" title="sec-fetch-mode">sec-fetch-mode</span><span class="chip fetch" title="sec-fetch-site">sec-fetch-site</span><span class="chip ua" title="user-agent">user-agent</span><span class="chip enc" title="accept-encoding">accept-encoding</span><span class="chip content" title="content-length">content-length</span></div>
+      <div class="muted" style="font-size:11.5px;margin:2px 0 0">Tool: alphabetical. fhttp sorts because no <span class="mono">HeaderOrderKey</span> is set. No priority header, no cookie, no zstd.</div>
+    </div>
+  </div>
+</section>
+
+
+<section>
+  <div class="sec-head"><span class="sec-num">03</span><h2>Headers and cookies</h2>
+    <span class="hint">values Google can read on every request</span></div>
+  <div class="card">
+    <table>
+      <thead><tr><th style="width:22%">Signal</th><th style="width:30%">Chrome 158</th><th style="width:30%">Tool</th><th>Assessment</th></tr></thead>
+      <tbody>
+        <tr><td>Cookie</td><td class="mono">NID=… (page cookies on gemini.google.com)</td><td class="mono">none — anonymous</td>
+            <td><span class="tag diff">differs</span></td></tr>
+        <tr><td>Priority</td><td class="mono">u=1, i</td><td class="mono">absent</td>
+            <td><span class="tag diff">differs</span></td></tr>
+        <tr><td>Accept-Encoding</td><td class="mono">gzip, deflate, br, zstd</td><td class="mono">gzip, deflate, br</td>
+            <td><span class="tag check">close</span></td></tr>
+        <tr><td>Sec-CH-UA-*</td><td>11 hints (arch, bitness, full-version, model, …)</td><td>3 hints (ua, mobile, platform)</td>
+            <td><span class="tag diff">differs</span></td></tr>
+        <tr><td>X-Server-Token</td><td class="mono">1.3 KB signed token in $httpHeaders</td><td class="mono">absent</td>
+            <td><span class="tag diff">differs</span></td></tr>
+        <tr><td>processSession content type</td><td>protobuf body, no extra header</td><td>JSON + <span class="mono">X-WebChannel-Content-Type</span></td>
+            <td><span class="tag diff">added</span></td></tr>
+        <tr><td>Model hint</td><td>inside the protobuf body</td><td><span class="mono">x-goog-ext-525001261-bin</span> in query</td>
+            <td><span class="tag check">relocated</span></td></tr>
+        <tr><td>User-Agent</td><td class="mono">HeadlessChrome/158</td><td class="mono">Chrome/146</td>
+            <td><span class="tag check">version drift</span></td></tr>
+        <tr><td>Header order</td><td>Chrome-specific</td><td>alphabetical</td>
+            <td><span class="tag diff">certain signal</span></td></tr>
+      </tbody>
+    </table>
+    <div class="callout">The browser here is headless, so its UA says <span class="mono">HeadlessChrome/158</span> and its brand list says “Chromium”.
+      That is a browser artifact. Every structural difference above (order, hints, priority, cookies, token) exists in a normal headful Chrome too.</div>
+  </div>
+</section>
+
+
+<section>
+  <div class="sec-head"><span class="sec-num">04</span><h2>Request payload — the tool changes slots</h2>
+    <span class="hint">Chrome processSession ofs=0 protobuf vs tool JSON · field N ↔ inner[N-1]</span></div>
+  <div class="card">
+    <div class="payload">
+      <div class="slotgrid"><div class="cell match" title="inner[0] — Chrome: [&quot;&quot;,0,…] / Tool: [&quot;&quot;,0,…] — prompt empty at ofs=0 — both"><b>0</b></div><div class="cell bad" title="inner[1] — Chrome: [&quot;en-US&quot;] / Tool: [&quot;en&quot;] — locale hardcoded"><b>1</b></div><div class="cell empty" title="inner[2]"></div><div class="cell bad" title="inner[3] — Chrome: 1,592-byte token / Tool: null — BotGuard slot"><b>3</b></div><div class="cell bad" title="inner[4] — Chrome: 32-hex hash / Tool: null — BotGuard hash"><b>4</b></div><div class="cell empty" title="inner[5]"></div><div class="cell match" title="inner[6] — Chrome: [0] / Tool: [0]"><b>6</b></div><div class="cell match" title="inner[7] — Chrome: 1 / Tool: 1"><b>7</b></div><div class="cell empty" title="inner[8]"></div><div class="cell empty" title="inner[9]"></div><div class="cell match" title="inner[10] — Chrome: 1 / Tool: 1"><b>10</b></div><div class="cell empty" title="inner[11]"></div><div class="cell empty" title="inner[12]"></div><div class="cell empty" title="inner[13]"></div><div class="cell empty" title="inner[14]"></div><div class="cell empty" title="inner[15]"></div><div class="cell empty" title="inner[16]"></div><div class="cell match" title="inner[17] — Chrome: [[0]] / Tool: [[0]]"><b>17</b></div><div class="cell empty" title="inner[18]"></div><div class="cell empty" title="inner[19]"></div><div class="cell empty" title="inner[20]"></div><div class="cell empty" title="inner[21]"></div><div class="cell empty" title="inner[22]"></div><div class="cell empty" title="inner[23]"></div><div class="cell empty" title="inner[24]"></div><div class="cell empty" title="inner[25]"></div><div class="cell empty" title="inner[26]"></div><div class="cell match" title="inner[27] — Chrome: 1 / Tool: 1"><b>27</b></div><div class="cell empty" title="inner[28]"></div><div class="cell empty" title="inner[29]"></div><div class="cell warn" title="inner[30] — Chrome: 6 opaque bytes / Tool: [4] — shape/value differs"><b>30</b></div><div class="cell empty" title="inner[31]"></div><div class="cell empty" title="inner[32]"></div><div class="cell empty" title="inner[33]"></div><div class="cell empty" title="inner[34]"></div><div class="cell empty" title="inner[35]"></div><div class="cell empty" title="inner[36]"></div><div class="cell empty" title="inner[37]"></div><div class="cell empty" title="inner[38]"></div><div class="cell empty" title="inner[39]"></div><div class="cell empty" title="inner[40]"></div><div class="cell bad" title="inner[41] — Chrome: [2] / Tool: [1] — current Chrome sends 2"><b>41</b></div><div class="cell empty" title="inner[42]"></div><div class="cell empty" title="inner[43]"></div><div class="cell empty" title="inner[44]"></div><div class="cell empty" title="inner[45]"></div><div class="cell empty" title="inner[46]"></div><div class="cell empty" title="inner[47]"></div><div class="cell empty" title="inner[48]"></div><div class="cell warn" title="inner[49] — Chrome: 0 / Tool: 40 (paid) — no-hang workaround"><b>49</b></div><div class="cell empty" title="inner[50]"></div><div class="cell empty" title="inner[51]"></div><div class="cell empty" title="inner[52]"></div><div class="cell empty" title="inner[53]"></div><div class="cell empty" title="inner[54]"></div><div class="cell empty" title="inner[55]"></div><div class="cell empty" title="inner[56]"></div><div class="cell empty" title="inner[57]"></div><div class="cell empty" title="inner[58]"></div><div class="cell match" title="inner[59] — Chrome: uuid / Tool: uuid"><b>59</b></div><div class="cell empty" title="inner[60]"></div><div class="cell empty" title="inner[61]"></div><div class="cell empty" title="inner[62]"></div><div class="cell empty" title="inner[63]"></div><div class="cell empty" title="inner[64]"></div><div class="cell empty" title="inner[65]"></div><div class="cell empty" title="inner[66]"></div><div class="cell empty" title="inner[67]"></div><div class="cell match" title="inner[68] — Chrome: 1 / Tool: 1"><b>68</b></div><div class="cell empty" title="inner[69]"></div><div class="cell empty" title="inner[70]"></div><div class="cell empty" title="inner[71]"></div><div class="cell empty" title="inner[72]"></div><div class="cell empty" title="inner[73]"></div><div class="cell empty" title="inner[74]"></div><div class="cell empty" title="inner[75]"></div><div class="cell empty" title="inner[76]"></div><div class="cell empty" title="inner[77]"></div><div class="cell empty" title="inner[78]"></div><div class="cell model" title="inner[79] — Chrome: 6 (Auto) / Tool: 1 (Flash-Lite) — model choice"><b>79</b></div><div class="cell warn" title="inner[80] — Chrome: absent / 0 / Tool: 1 — may be model-dependent"><b>80</b></div><div class="cell empty" title="inner[81]"></div><div class="cell empty" title="inner[82]"></div><div class="cell empty" title="inner[83]"></div><div class="cell empty" title="inner[84]"></div><div class="cell empty" title="inner[85]"></div><div class="cell empty" title="inner[86]"></div><div class="cell empty" title="inner[87]"></div><div class="cell empty" title="inner[88]"></div><div class="cell empty" title="inner[89]"></div><div class="cell empty" title="inner[90]"></div><div class="cell empty" title="inner[91]"></div><div class="cell empty" title="inner[92]"></div><div class="cell empty" title="inner[93]"></div><div class="cell empty" title="inner[94]"></div><div class="cell empty" title="inner[95]"></div><div class="cell empty" title="inner[96]"></div><div class="cell empty" title="inner[97]"></div><div class="cell warn" title="inner[98] — Chrome: 1 / Tool: 0 — may be model-dependent"><b>98</b></div></div>
+      <div class="legend">
+        <span><i style="background:#dcfce7;border-color:#86efac"></i>same</span>
+        <span><i style="background:#fee2e2;border-color:#fca5a5"></i>differs</span>
+        <span><i style="background:#fef3c7;border-color:#fcd34d"></i>observed / model-dependent</span>
+        <span><i style="background:#ede9fe;border-color:#c4b5fd"></i>model choice</span>
+        <span><i style="background:#eef2f7"></i>empty in both</span>
+      </div>
+      <div class="botguard">
+        <h4><span style="font-size:15px">⚠</span> The BotGuard gap (slots 3 / 4)</h4>
+        <div class="bg-row">
+          <div class="bg-box"><div class="lab">Chrome 158</div><div class="val">1,592-byte token<br>+ 32-hex hash</div></div>
+          <div class="bg-arrow">→</div>
+          <div class="bg-box"><div class="lab">Tool</div><div class="val bg-null">null<br>null</div></div>
+        </div>
+        <div class="muted" style="font-size:11.5px;margin-top:10px">
+          The tool's own source calls these the BotGuard slots. It works around paid-mode hangs by sending
+          <span class="mono">inner[49]=40</span> — a parameter the browser never sends — and loses the “High” thinking tier in the process.
+        </div>
+      </div>
+      <div class="slot-tables">
+        <table>
+          <thead><tr><th>Slot</th><th>Chrome</th><th>Tool</th><th>Note</th></tr></thead>
+          <tbody>
+        <tr>
+          <td class="mono">inner[0]</td>
+          <td class="mono chrome-cell">[&quot;&quot;,0,…]</td>
+          <td class="mono tool-cell">[&quot;&quot;,0,…]</td>
+          <td><span class="tag ok">same</span>
+              <span class="note">prompt empty at ofs=0 — both</span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[1]</td>
+          <td class="mono chrome-cell">[&quot;en-US&quot;]</td>
+          <td class="mono tool-cell">[&quot;en&quot;]</td>
+          <td><span class="tag diff">differs</span>
+              <span class="note">locale hardcoded</span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[3]</td>
+          <td class="mono chrome-cell">1,592-byte token</td>
+          <td class="mono tool-cell">null</td>
+          <td><span class="tag diff">differs</span>
+              <span class="note">BotGuard slot</span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[4]</td>
+          <td class="mono chrome-cell">32-hex hash</td>
+          <td class="mono tool-cell">null</td>
+          <td><span class="tag diff">differs</span>
+              <span class="note">BotGuard hash</span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[6]</td>
+          <td class="mono chrome-cell">[0]</td>
+          <td class="mono tool-cell">[0]</td>
+          <td><span class="tag ok">same</span>
+              <span class="note"></span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[7]</td>
+          <td class="mono chrome-cell">1</td>
+          <td class="mono tool-cell">1</td>
+          <td><span class="tag ok">same</span>
+              <span class="note"></span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[10]</td>
+          <td class="mono chrome-cell">1</td>
+          <td class="mono tool-cell">1</td>
+          <td><span class="tag ok">same</span>
+              <span class="note"></span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[17]</td>
+          <td class="mono chrome-cell">[[0]]</td>
+          <td class="mono tool-cell">[[0]]</td>
+          <td><span class="tag ok">same</span>
+              <span class="note"></span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[27]</td>
+          <td class="mono chrome-cell">1</td>
+          <td class="mono tool-cell">1</td>
+          <td><span class="tag ok">same</span>
+              <span class="note"></span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[30]</td>
+          <td class="mono chrome-cell">6 opaque bytes</td>
+          <td class="mono tool-cell">[4]</td>
+          <td><span class="tag check">observe</span>
+              <span class="note">shape/value differs</span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[41]</td>
+          <td class="mono chrome-cell">[2]</td>
+          <td class="mono tool-cell">[1]</td>
+          <td><span class="tag diff">differs</span>
+              <span class="note">current Chrome sends 2</span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[49]</td>
+          <td class="mono chrome-cell">0</td>
+          <td class="mono tool-cell">40 (paid)</td>
+          <td><span class="tag check">observe</span>
+              <span class="note">no-hang workaround</span></td>
+        </tr></tbody>
+        </table>
+        <table>
+          <thead><tr><th>Slot</th><th>Chrome</th><th>Tool</th><th>Note</th></tr></thead>
+          <tbody>
+        <tr>
+          <td class="mono">inner[59]</td>
+          <td class="mono chrome-cell">uuid</td>
+          <td class="mono tool-cell">uuid</td>
+          <td><span class="tag ok">same</span>
+              <span class="note"></span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[68]</td>
+          <td class="mono chrome-cell">1</td>
+          <td class="mono tool-cell">1</td>
+          <td><span class="tag ok">same</span>
+              <span class="note"></span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[79]</td>
+          <td class="mono chrome-cell">6 (Auto)</td>
+          <td class="mono tool-cell">1 (Flash-Lite)</td>
+          <td><span class="tag model">model</span>
+              <span class="note">model choice</span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[80]</td>
+          <td class="mono chrome-cell">absent / 0</td>
+          <td class="mono tool-cell">1</td>
+          <td><span class="tag check">observe</span>
+              <span class="note">may be model-dependent</span></td>
+        </tr>
+        <tr>
+          <td class="mono">inner[98]</td>
+          <td class="mono chrome-cell">1</td>
+          <td class="mono tool-cell">0</td>
+          <td><span class="tag check">observe</span>
+              <span class="note">may be model-dependent</span></td>
+        </tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+<section>
+  <div class="sec-head"><span class="sec-num">05</span><h2>Endpoint and parameters</h2>
+    <span class="hint">the same chat, two different URLs</span></div>
+  <div class="card">
+    <div class="urls">
+      <div class="urlbox">
+        <div class="label">Chrome · processSession</div>
+        POST https://geminiweb-pa.clients6.google.com<span class="ok">/v1/processSession</span>?VER=8&amp;RID=5661&amp;CVER=22<br>
+        &amp;X-HTTP-Session-Id=gsessionid<br>
+        &amp;$httpHeaders=<span class="ok">X-Goog-Api-Key:…%0D%0AX-Server-Token:…</span><br>
+        &amp;zx=…&amp;t=1<br><br>
+        body: <span class="ok">protobuf</span> · 1,829 bytes
+      </div>
+      <div class="urlbox">
+        <div class="label">Tool · default legacy</div>
+        POST https://gemini.google.com<span class="hl">/_/BardChatUi/data/…/StreamGenerate</span><br>
+        ?bl=…&amp;<span class="hl">hl=en</span>&amp;<span class="hl">_reqid=456831</span>&amp;rt=c<br><br>
+        body: <span class="hl">f.req=</span> JSON · 942 bytes<br>
+        <span style="color:#94a3b8">no f.sid · no source-path</span>
+      </div>
+    </div>
+    <table style="margin-top:16px">
+      <thead><tr><th style="width:20%">Parameter</th><th style="width:34%">Chrome</th><th style="width:34%">Tool</th><th>Impact</th></tr></thead>
+      <tbody>
+        <tr><td>Locale</td><td class="mono">hl=en-US · body “en-US”</td><td class="mono">hl=en · body “en”</td><td><span class="tag diff">differs</span></td></tr>
+        <tr><td>f.sid</td><td class="mono">present</td><td class="mono">never sent</td><td><span class="tag diff">differs</span></td></tr>
+        <tr><td>source-path</td><td class="mono">/app</td><td class="mono">absent on legacy</td><td><span class="tag diff">differs</span></td></tr>
+        <tr><td>_reqid</td><td class="mono">page counter 35124 → 135124 → …</td><td class="mono">Unix seconds % 1e6</td><td><span class="tag check">pattern</span></td></tr>
+        <tr><td>bl</td><td>current page value</td><td>pinned default until async refresh</td><td><span class="tag check">stale on boot</span></td></tr>
+        <tr><td>processSession body</td><td>protobuf, X-Server-Token</td><td>JSON, extra content-type header</td><td><span class="tag diff">differs</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+
+<section>
+  <div class="sec-head"><span class="sec-num">06</span><h2>Can Google tell?</h2>
+    <span class="hint">visibility is not the same as enforcement</span></div>
+  <div class="card">
+    <div class="verdict-grid">
+      <div class="vcard"><div class="layer">TLS · proxied</div><div class="res" style="color:var(--red)">Certain</div>
+        <div class="why">Go ClientHello + Go HTTP/2 SETTINGS. One lookup separates it from Chrome.</div></div>
+      <div class="vcard"><div class="layer">TLS · direct</div><div class="res" style="color:var(--amber)">Likely</div>
+        <div class="why">Sets match, but fixed extension order and missing ML-DSA sigalgs break JA4-style checks.</div></div>
+      <div class="vcard"><div class="layer">Header order</div><div class="res" style="color:var(--red)">Certain</div>
+        <div class="why">Alphabetical on every request; Chrome's order is request-specific and stable.</div></div>
+      <div class="vcard"><div class="layer">Headers / cookies</div><div class="res" style="color:var(--red)">Certain</div>
+        <div class="why">No cookie, no priority, no zstd, 3 of 11 CH hints, no X-Server-Token.</div></div>
+      <div class="vcard"><div class="layer">Payload</div><div class="res" style="color:var(--red)">Certain</div>
+        <div class="why">BotGuard slots are null; inner[49]=40 is a tool-only workaround.</div></div>
+      <div class="vcard"><div class="layer">Request sequence</div><div class="res" style="color:var(--amber)">Likely</div>
+        <div class="why">No page/JS/RPC session behind the chat request; cookies and telemetry absent.</div></div>
+    </div>
+
+    <div class="probes">
+      <span class="probe">Chrome 158 → <b>200</b></span>
+      <span class="probe">Tool direct → <b>200</b></span>
+      <span class="probe">Tool web_channel → <b>200</b></span>
+      <span class="probe bad">Tool via proxy (Go TLS) → <b>200</b></span>
+      <span class="probe bad">Safari TLS + Chrome headers → <b>200</b></span>
+      <span class="probe">Tool repeat → <b>200</b></span>
+    </div>
+
+    <div class="callout" style="margin-top:16px">
+      <b>Bottom line:</b> Google can fingerprint this tool with high confidence, even though
+      none of the six probe requests was rejected. The strongest signals are the proxied TLS/h2
+      fingerprint, the HTTP/2 header order, and the nulled BotGuard slots. Detection here is
+      silent scoring, not a hard block — absence of a 403 is not evidence of invisibility.
+    </div>
+  </div>
+</section>
+
+
+<div class="footer">
+  <b>Evidence:</b>
+  <a href="tls_summary.json">tls_summary.json</a> ·
+  <a href="chrome_processsession_headers.txt">Chrome header order</a> ·
+  <a href="browser_processsession_slots.txt">Chrome payload slots</a> ·
+  <a href="tool_processsession_ofs0.json">Tool ofs=0 JSON</a> ·
+  <a href="tool_legacy_inner.json">Tool legacy inner</a> ·
+  <a href="../FINGERPRINT_COMPARISON.md">full report</a><br>
+  Captured 2026-12-05 · Chrome 158.0.8127.88 (headless, anonymous) · tool v4.34.1 + debug dump ·
+  commit 28b0d3b. Chrome's TLS GREASE/order randomizes per connection; canonical sets used for set comparison.
+</div>
+
+</div>
+</body>
+</html>

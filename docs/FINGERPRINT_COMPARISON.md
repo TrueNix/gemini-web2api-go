@@ -4,6 +4,9 @@ Captured 2026-12-05 against `gemini.google.com` / `geminiweb-pa.clients6.google.
 Tool: this fork (`feat/debug-http-dump`, v4.34.1, tls-client v1.14.0, Go 1.27).
 Browser: Chromium 158.0.8127.88, anonymous, en-US, headless.
 
+**Visual version:** [side-by-side page](fingerprint/comparison.html) ·
+[PNG](fingerprint/comparison.png) · [PDF](fingerprint/comparison.pdf)
+
 ## TL;DR
 
 **Yes — Google can detect that this tool is not a browser, with high confidence, from
