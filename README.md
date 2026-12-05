@@ -337,6 +337,7 @@ Claude Code / Cursor 这类 MCP 客户端直接调用。
 
 - **概览** — 24h KPI + 请求量/P50 延迟双轴趋势图 + 模型/代理分组统计 + IP 限流用量 + 一键连通性诊断
 - **请求记录** — 明细列表（仅元数据，无 prompt/response 内容），状态/模型筛选 + 分页
+- **HTTP 抓包** — 内存里最近 200 条发往上游的请求（方法、完整 URL、全部请求头、body 预览）。点开可看原始请求并复制，「复制全部」把当前缓冲一起复制走。Cookie / Authorization 默认打码（`--debug-http-secrets` 才明文）。捕获默认开启（设置里的 `debug_http`）
 - **代理池** — 运行时增删改 + 启用/禁用 + 失败次数熔断（每代理是独立 IP slot）
 - **Cookie 池** — 导入多个 Google 登录态账号，请求按**最久未用优先**自动轮转。每个账号一键「检测」是否仍是登录态，**失效的账号标红提示重导**；自动换发 `__Secure-1PSIDTS` + 每 10 分钟保活；每个账号粘住自己的出口；浏览器里登了多个 Google 号时，用「账号序号」指定用哪一个。列表只显示脱敏摘要（cookie 数 / 关键项 / SAPISID 末 4 位 / 失败次数）
 - **系统日志** — 最近的服务日志（内存环形缓冲，不落盘），可按级别筛选、复制；接口 `GET /admin/api/logs?format=text&tail=100`
@@ -568,16 +569,18 @@ Cookie 池（按 URL、cookie 内容去重），之后一律从面板管理。�
 | `--proxy` | 启动时把这个代理导入代理池 |
 | `--impersonate` | TLS 指纹档位 |
 | `--version` | 打印版本退出（Docker healthcheck 用的就是它） |
-| `--debug-http` | 把每条发往上游的请求（方法、完整 URL、全部请求头、可选 body 预览）打到 stderr |
-| `--debug-http-file` | 把上述转储写到这个文件（追加，0600） |
+| `--debug-http` | 把捕获的上游请求同时抄到 stderr（捕获本身默认已开） |
+| `--debug-http-file` | 把上述输出写到这个文件（追加，0600） |
 | `--debug-http-secrets` | 转储里显示 Cookie / Authorization 明文（默认打码） |
 | `--debug-http-body` | body 预览字节数，默认 1024，`0` = 只看头 |
 
-`--debug-http` 打印的是「交给传输层的那条请求」：应用层请求头加上 `Host` /
-`Content-Length`。传输层随后自己补的头（`Accept-Encoding`、`Connection`）不会出现 ——
-要逐字节抓线上流量，把代理池的某个槽指向 mitmproxy。Cookie 和 `Authorization` 默认
-打码，加 `--debug-http-secrets` 看明文。面板「设置 → 数据与日志」里的 **debug_http**
-开关能在运行时开关同一份转储；输出到进程 stderr（或 `--debug-http-file`），不进内存日志环。
+捕获的请求留在内存（最新 200 条，重启清空），在面板「HTTP 抓包」页逐条查看、复制成
+原始文本；捕获默认开启，设置 → 数据与日志里的 **debug_http** 开关可随时关掉。
+`--debug-http` 额外把每条转储抄到 stderr（或 `--debug-http-file`）。
+
+转储是「交给传输层的那条请求」：应用层请求头加上 `Host` / `Content-Length`。传输层随后
+自己补的头（`Accept-Encoding`、`Connection`）不会出现 —— 要逐字节抓线上流量，把代理池的
+某个槽指向 mitmproxy。Cookie 和 `Authorization` 默认打码，加 `--debug-http-secrets` 看明文。
 
 ## Cookie（可选）
 

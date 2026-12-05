@@ -30,8 +30,8 @@ type RuntimeConfig struct {
 	RetentionDays   int    `json:"retention_days"`
 	LogRequests     bool   `json:"log_requests"`
 	// DebugHTTP 把每条发往上游的请求（方法、完整 URL、全部请求头、可选 body 预览）
-	// 打到进程 stderr（或 --debug-http-file）。默认对 Cookie / Authorization 打码。
-	// 排 TLS 指纹、cookie、鉴权、代理时临时打开，量很大，见 debug_http.go。
+	// 留在内存，面板「HTTP 抓包」页可查看 / 复制最近 200 条。默认开；Cookie /
+	// Authorization 默认打码。--debug-http 额外抄到 stderr。见 debug_http.go。
 	DebugHTTP   bool   `json:"debug_http"`
 	Impersonate string `json:"impersonate"`
 	GeminiBL    string `json:"gemini_bl"`

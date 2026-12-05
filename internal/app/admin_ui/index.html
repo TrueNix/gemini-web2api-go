@@ -595,6 +595,40 @@ const pages = {
     `;
   },
 
+  httpdump: async () => {
+    return `
+      <div class="panel page-fill">
+        <h2>HTTP 抓包
+          <span class="controls">
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;color:var(--text);cursor:pointer;">
+              <input type="checkbox" id="hdAuto" checked> 自动刷新 (2s)
+            </label>
+            <button onclick="loadHTTPDumps()">刷新</button>
+            <button class="btn muted" onclick="copyAllHTTPDumps()">复制全部</button>
+            <button class="btn muted" onclick="clearHTTPDumps()">清空缓冲</button>
+          </span>
+        </h2>
+        <div id="hdSummary" style="font-size:12px;color:var(--muted);margin-bottom:8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <span>正在加载…</span>
+          <code style="font-family:var(--mono)">GET /admin/api/httpdump</code>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <colgroup>
+              <col style="width:72px"><col style="width:64px"><col style="width:150px">
+              <col><col style="width:64px"><col style="width:80px"><col style="width:112px">
+            </colgroup>
+            <thead><tr>
+              <th class="nw">时间</th><th class="nw">方法</th><th class="nw">主机</th>
+              <th>路径</th><th class="nw">出口</th><th class="nw">Body</th><th class="nw">操作</th>
+            </tr></thead>
+            <tbody id="hdRows"><tr><td colspan="7" class="empty">加载中…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
   logs: async () => {
     return `
       <div class="panel page-fill">
@@ -1115,8 +1149,8 @@ const RT_GROUPS = [
       { k: 'retention_days', label: '明细保留（天）', type: 'int', min: 1, max: 3650,
         hint: '过期只删明细，聚合数据永久保留' },
       { k: 'log_requests', label: '打印请求日志', type: 'bool' },
-      { k: 'debug_http', label: '调试：转储上游请求', type: 'bool',
-        hint: '开：把每条发往 Google 的请求（方法、完整 URL、全部请求头、可选 body 预览）打到进程 stderr，docker 部署看 docker logs。排查 TLS 指纹/header 对不上、cookie 没带上、代理改写请求时用。默认对 Cookie、Authorization 打码，要明文得用 --debug-http-secrets 启动；量很大，排完记得关' },
+      { k: 'debug_http', label: '调试：捕获上游请求', type: 'bool',
+        hint: '开（默认）：捕获每条发往 Google 的请求（方法、完整 URL、全部请求头、可选 body 预览），在「HTTP 抓包」页查看和复制；只留内存最近 200 条，重启清空。排查 TLS 指纹/header 对不上、cookie 没带上、代理改写请求时用。Cookie、Authorization 默认打码，要明文得用 --debug-http-secrets 启动；要同时写进 docker logs 就加 --debug-http 启动。量很大，排完记得关' },
     ],
   },
 ];
@@ -1886,6 +1920,18 @@ async function switchPage(name, force = false) {
     document.getElementById('reqSize').onchange = () => { reqOffset = 0; loadReqs(); };
     await loadReqs();
   }
+  if (name === 'httpdump') {
+    await loadHTTPDumps();
+    if (window.hdTimer) clearInterval(window.hdTimer);
+    window.hdTimer = setInterval(() => {
+      if (currentPage === 'httpdump') {
+        const auto = document.getElementById('hdAuto');
+        if (auto && auto.checked) loadHTTPDumps(true);
+      } else {
+        clearInterval(window.hdTimer);
+      }
+    }, 2000);
+  }
   if (name === 'settings') {
     await loadRtCfg();
   }
@@ -2014,6 +2060,126 @@ async function clearLogBuffer() {
   await loadLogs();
 }
 
+// ─── HTTP 抓包 ──────────────────────────────────────────────────────────────
+let hdItems = [];
+
+function hdPath(url) {
+  try {
+    const u = new URL(url);
+    return u.pathname + (u.search || '');
+  } catch (e) { return url; }
+}
+
+async function loadHTTPDumps(background = false) {
+  const tbody = document.getElementById('hdRows');
+  if (!tbody) return;
+  let data;
+  try {
+    data = await api('api/httpdump?limit=100');
+  } catch (e) {
+    if (!background) tbody.innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(e.message)}</td></tr>`;
+    return;
+  }
+  hdItems = data.items || [];
+  const sum = document.getElementById('hdSummary');
+  if (sum) {
+    const redacted = hdItems.some(x => x.redacted);
+    sum.innerHTML = `
+      <span style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--text)">
+          <input type="checkbox" id="hdCapture" ${data.capture ? 'checked' : ''} onchange="setHTTPCapture(this.checked)"> ${LANG === 'en' ? 'Capture' : '捕获'}
+        </label>
+        ${data.capture ? '<span class="badge ok">捕获中</span>' : '<span class="badge fail">未开启</span>'}
+        ${LANG === 'en' ? 'Latest' : '最近'} ${data.total}/${data.capacity} ${LANG === 'en' ? 'requests · memory only, cleared on restart' : '条 · 仅存内存，重启清空'}
+        ${redacted ? ' · <span class="badge warn">Cookie / Authorization 已打码</span>' : ''}</span>
+      <span class="muted">${LANG === 'en' ? 'Open a row to view and copy the raw request' : '点「查看 / 复制」看完整原始请求'}</span>`;
+  }
+  tbody.innerHTML = hdItems.map(c => `
+    <tr>
+      <td class="nw muted">${escapeHtml(c.time)}</td>
+      <td class="nw"><span class="badge muted">${escapeHtml(c.method)}</span></td>
+      <td class="nw truncate" title="${escapeHtml(c.host)}">${escapeHtml(c.host)}</td>
+      <td class="truncate" title="${escapeHtml(c.url)}"><span class="pre">${escapeHtml(hdPath(c.url))}</span></td>
+      <td class="nw">${c.transport === 'proxy' ? '代理' : '直连'}</td>
+      <td class="num nw">${c.body_total > 0 ? fmt.num(c.body_total) + 'B' : '-'}</td>
+      <td class="nw"><button class="btn muted" onclick="showHTTPDump(${c.id})">查看 / 复制</button></td>
+    </tr>`).join('') || `<tr><td colspan="7" class="empty">还没有捕获到请求${data.capture ? '（发一次对话就会出现）' : '，先到设置里打开 debug_http'}</td></tr>`;
+}
+
+async function showHTTPDump(id) {
+  let c;
+  try {
+    c = await api('api/httpdump?id=' + id);
+  } catch (e) {
+    flash('这条记录已经被挤出缓冲了');
+    return;
+  }
+  if (!c || !c.text) { flash('记录不存在'); return; }
+
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <div class="modal" style="width:min(980px,94vw);max-height:90vh;display:flex;flex-direction:column" role="dialog" aria-modal="true">
+      <h3 style="margin-bottom:4px">${escapeHtml(c.method)} ${escapeHtml(c.host)}</h3>
+      <div class="muted" style="font-size:12px;margin-bottom:12px;overflow-wrap:anywhere">${escapeHtml(c.url)}</div>
+      <pre style="flex:1;min-height:0;overflow:auto;background:#13151a;color:#e2e8f0;border-radius:10px;padding:12px 14px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-all;">${escapeHtml(c.text)}</pre>
+      <div class="actions" style="margin-top:12px;justify-content:flex-end">
+        <button class="btn muted" data-act="close">关闭</button>
+        <button class="btn" data-act="copy">复制请求</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  overlay.onclick = (e) => { if (e.target === overlay) close(); };
+  overlay.querySelector('[data-act=close]').onclick = close;
+  overlay.querySelector('[data-act=copy]').onclick = () => copyText(c.text);
+}
+
+async function copyAllHTTPDumps() {
+  try {
+    const res = await fetch('api/httpdump?format=text&limit=100');
+    if (res.status === 401) { renderLogin(); return; }
+    const text = await res.text();
+    if (!text.trim()) { flash('缓冲里还没有请求'); return; }
+    await copyText(text);
+  } catch (e) {
+    flash('复制失败: ' + e.message);
+  }
+}
+
+async function clearHTTPDumps() {
+  const ok = await modalConfirm({
+    title: '清空抓包缓冲',
+    desc: '只清空内存里记录的最近请求，不影响服务运行和历史请求记录。',
+    confirmText: '清空',
+    danger: true,
+  });
+  if (!ok) return;
+  await api('api/httpdump', { method: 'DELETE' });
+  flash('抓包缓冲已清空');
+  await loadHTTPDumps();
+}
+
+async function setHTTPCapture(on) {
+  try {
+    const data = await api('api/config');
+    const c = data.config;
+    c.debug_http = !!on;
+    await api('api/config', { method: 'PUT', body: JSON.stringify(c) });
+    flash(on ? '已开启抓包捕获' : '已关闭抓包捕获');
+    await loadHTTPDumps();
+  } catch (e) {
+    flash('切换失败: ' + e.message);
+    await loadHTTPDumps();
+  }
+}
+
 // 主动重新拉当前页的数据（「刷新」按钮、增删改之后回填）
 function refreshPage() { return switchPage(currentPage, true); }
 
@@ -2021,6 +2187,7 @@ function refreshPage() { return switchPage(currentPage, true); }
 const ICONS = {
   dashboard: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>',
   requests: '<path d="M7 5h14v2H7V5zm0 6h14v2H7v-2zm0 6h14v2H7v-2zM3 4.5a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0z"/>',
+  httpdump: '<path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/>',
   logs: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/>',
   proxies: '<path d="M12 2a2.5 2.5 0 011 4.79V9h4a2 2 0 012 2v1.21a2.5 2.5 0 11-2 0V11h-4v1.21a2.5 2.5 0 11-2 0V11H7v1.21a2.5 2.5 0 11-2 0V11a2 2 0 012-2h4V6.79A2.5 2.5 0 0112 2z"/>',
   settings: '<path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/>',
@@ -2034,6 +2201,7 @@ const ICONS = {
 const NAV = [
   ['dashboard', '概览'],
   ['requests', '请求记录'],
+  ['httpdump', 'HTTP 抓包'],
   ['logs', '系统日志'],
   ['proxies', '代理池'],
   ['cookies', 'Cookie 池'],
@@ -2041,7 +2209,7 @@ const NAV = [
   ['about', '关于'],
 ];
 const PAGE_TITLES = {
-  dashboard: '概览', requests: '请求记录', logs: '系统日志', proxies: '代理池', cookies: 'Cookie 池', settings: '设置',
+  dashboard: '概览', requests: '请求记录', httpdump: 'HTTP 抓包', logs: '系统日志', proxies: '代理池', cookies: 'Cookie 池', settings: '设置',
   about: '关于',
 };
 

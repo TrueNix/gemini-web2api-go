@@ -17,9 +17,9 @@ import (
 	tls_client "github.com/bogdanfinn/tls-client"
 )
 
-// 上游请求转储（--debug-http）。
+// 上游请求转储。
 //
-// 这个功能只解决一个问题：把「发往 Google 的那条请求到底长什么样」原样打出来 ——
+// 这个功能只解决一个问题：把「发往 Google 的那条请求到底长什么样」原样看出来 ——
 // 方法、完整 URL、全部请求头（UA / Sec-CH-UA / Sec-Fetch-* / Cookie / SAPISIDHASH /
 // X-Goog-* / bl / f.sid …），可选再带一小段 body。排查 TLS 指纹与 header 对不上、
 // cookie 没带上、账号路由走错、代理改写了请求时，靠 requests 表里的元数据和普通
@@ -29,19 +29,99 @@ import (
 //   - 走代理时是 stdlib net/http，用 debugTransport 包 RoundTripper；
 //   - 直连时是 tls-client，用 debugTLSClient 包 HttpClient.Do。
 //
-// 客户端在启动时缓存，所以包装层常驻，是否输出在每次请求时读 rtCfg().DebugHTTP ——
-// 面板里开关即时生效，不用重启进程。
+// 捕获默认开启（debug_http），最近 debugHTTPRingCapacity 条留在内存里，面板
+// 「HTTP 抓包」页展示并可复制。--debug-http 额外把每条转储打到 stderr / 文件。
 //
 // 这不是抓包级的字节还原：它打印的是「交给传输层的请求」，Transport 自己补的
 // Accept-Encoding / Connection 之类不会出现（Host / Content-Length 会补上）。
 // 要逐字节看线上流量，仍然得在代理那一层用 mitmproxy。
 
-const defaultDebugHTTPBodyLimit = 1024
+const (
+	defaultDebugHTTPBodyLimit = 1024
+	// 200 条 ×（头 ~3KB + body 预览 1KB）≈ 1MB 内存，够翻最近的请求，也不至于把
+	// 常驻进程吃胖。重启即清空。
+	debugHTTPRingCapacity = 200
+)
+
+// CapturedRequest 是面板里一条可查看 / 复制的请求记录。Text 是完整的原始转储，
+// 列表接口不下发它（太重），只有按 id 查详情时才带。
+type CapturedRequest struct {
+	ID        uint64 `json:"id"`
+	TS        int64  `json:"ts"` // unix 毫秒
+	Time      string `json:"time"`
+	Transport string `json:"transport"` // direct | proxy
+	Method    string `json:"method"`
+	URL       string `json:"url"`
+	Host      string `json:"host"`
+	BodyTotal int64  `json:"body_total"`
+	BodyShown int    `json:"body_shown"`
+	Redacted  bool   `json:"redacted"`
+	Text      string `json:"text,omitempty"`
+}
+
+type httpDumpRing struct {
+	mu      sync.RWMutex
+	entries []CapturedRequest
+}
+
+var debugHTTPRing = &httpDumpRing{}
+
+func (r *httpDumpRing) Add(c CapturedRequest) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.entries) >= debugHTTPRingCapacity {
+		copy(r.entries, r.entries[1:])
+		r.entries = r.entries[:len(r.entries)-1]
+	}
+	r.entries = append(r.entries, c)
+}
+
+// List 返回最新的 limit 条（新的在前）。withText=false 时去掉完整转储。
+func (r *httpDumpRing) List(limit int, withText bool) []CapturedRequest {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if limit <= 0 || limit > len(r.entries) {
+		limit = len(r.entries)
+	}
+	out := make([]CapturedRequest, 0, limit)
+	for i := len(r.entries) - 1; i >= 0 && len(out) < limit; i-- {
+		c := r.entries[i]
+		if !withText {
+			c.Text = ""
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func (r *httpDumpRing) Get(id uint64) (CapturedRequest, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for i := len(r.entries) - 1; i >= 0; i-- {
+		if r.entries[i].ID == id {
+			return r.entries[i], true
+		}
+	}
+	return CapturedRequest{}, false
+}
+
+func (r *httpDumpRing) Clear() {
+	r.mu.Lock()
+	r.entries = nil
+	r.mu.Unlock()
+}
+
+func (r *httpDumpRing) Len() int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return len(r.entries)
+}
 
 var (
 	debugHTTPSeq       atomic.Uint64
 	debugHTTPSecrets   atomic.Bool
 	debugHTTPBodyLimit atomic.Int64
+	debugHTTPConsole   atomic.Bool
 	debugHTTPWriterMu  sync.Mutex
 	debugHTTPWriter    io.Writer = os.Stderr
 )
@@ -50,13 +130,16 @@ func init() {
 	debugHTTPBodyLimit.Store(defaultDebugHTTPBodyLimit)
 }
 
-// setupDebugHTTP 应用 --debug-http-* 参数。输出文件打不开时退回 stderr，不阻断启动。
-func setupDebugHTTP(file string, secrets bool, bodyLimit int) {
+// setupDebugHTTP 应用 --debug-http-* 参数。console 为真时每条捕获额外打到
+// stderr / 文件；捕获本身由运行时配置 debug_http 控制，默认开。
+// 输出文件打不开时退回 stderr，不阻断启动。
+func setupDebugHTTP(file string, secrets bool, bodyLimit int, console bool) {
 	if bodyLimit < 0 {
 		bodyLimit = 0
 	}
 	debugHTTPBodyLimit.Store(int64(bodyLimit))
 	debugHTTPSecrets.Store(secrets)
+	debugHTTPConsole.Store(console || file != "")
 	if file == "" {
 		return
 	}
@@ -75,6 +158,14 @@ func debugHTTPActive() bool {
 	return rtCfg().DebugHTTP
 }
 
+// recordCapturedRequest 存进内存环，按需再抄一份到 stderr / 文件。
+func recordCapturedRequest(c CapturedRequest) {
+	debugHTTPRing.Add(c)
+	if debugHTTPConsole.Load() {
+		writeDebugDump(c.Text)
+	}
+}
+
 // debugTransport 包住 stdlib 的 RoundTripper（走代理那条路）。
 type debugTransport struct {
 	base http.RoundTripper
@@ -84,7 +175,7 @@ func (t *debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !debugHTTPActive() || req == nil {
 		return t.base.RoundTrip(req)
 	}
-	writeDebugDump(dumpHTTPRequest(req))
+	recordCapturedRequest(captureHTTPRequest(req, "proxy"))
 	return t.base.RoundTrip(req)
 }
 
@@ -98,7 +189,7 @@ func (c *debugTLSClient) Do(req *fhttp.Request) (*fhttp.Response, error) {
 	if !debugHTTPActive() || req == nil {
 		return c.HttpClient.Do(req)
 	}
-	writeDebugDump(dumpFHTTPRequest(req))
+	recordCapturedRequest(captureFHTTPRequest(req, "direct"))
 	return c.HttpClient.Do(req)
 }
 
@@ -126,7 +217,7 @@ type dumpRequest struct {
 	hasBody       bool
 }
 
-func dumpHTTPRequest(req *http.Request) string {
+func captureHTTPRequest(req *http.Request, transport string) CapturedRequest {
 	preview, replay, total := captureBody(req.Body, req.ContentLength)
 	if replay != nil {
 		req.Body = replay
@@ -139,7 +230,7 @@ func dumpHTTPRequest(req *http.Request) string {
 			host = req.URL.Host
 		}
 	}
-	return formatRequestDump(dumpRequest{
+	return buildCapturedRequest(dumpRequest{
 		method:        req.Method,
 		url:           rawURL,
 		proto:         req.Proto,
@@ -147,10 +238,10 @@ func dumpHTTPRequest(req *http.Request) string {
 		header:        req.Header,
 		contentLength: req.ContentLength,
 		hasBody:       req.Body != nil,
-	}, preview, total)
+	}, preview, total, transport)
 }
 
-func dumpFHTTPRequest(req *fhttp.Request) string {
+func captureFHTTPRequest(req *fhttp.Request, transport string) CapturedRequest {
 	preview, replay, total := captureBody(req.Body, req.ContentLength)
 	if replay != nil {
 		req.Body = replay
@@ -163,7 +254,7 @@ func dumpFHTTPRequest(req *fhttp.Request) string {
 			host = req.URL.Host
 		}
 	}
-	return formatRequestDump(dumpRequest{
+	return buildCapturedRequest(dumpRequest{
 		method:        req.Method,
 		url:           rawURL,
 		proto:         req.Proto,
@@ -171,24 +262,26 @@ func dumpFHTTPRequest(req *fhttp.Request) string {
 		header:        req.Header,
 		contentLength: req.ContentLength,
 		hasBody:       req.Body != nil,
-	}, preview, total)
+	}, preview, total, transport)
 }
 
-// formatRequestDump 生成一段可直接读的请求文本。body 预览已经在 captureBody 里
-// 读完并接回去了，这里只负责排版。
-func formatRequestDump(r dumpRequest, preview []byte, total int64) string {
+// buildCapturedRequest 生成面板条目和可复制的原始文本。body 预览已经在
+// captureBody 里读完并接回去了，这里只负责排版。
+func buildCapturedRequest(r dumpRequest, preview []byte, total int64, transport string) CapturedRequest {
 	id := debugHTTPSeq.Add(1)
-	now := time.Now().Format("2006-01-02T15:04:05.000Z07:00")
+	now := time.Now()
 
 	proto := r.proto
 	if proto == "" {
 		proto = "HTTP/1.1"
 	}
 
+	entries, redacted := collectHeaders(r.header, r.host, r.contentLength, r.hasBody)
+
 	var b strings.Builder
-	fmt.Fprintf(&b, "===== DEBUG HTTP #%d %s =====\n", id, now)
+	fmt.Fprintf(&b, "===== DEBUG HTTP #%d %s =====\n", id, now.Format("2006-01-02T15:04:05.000Z07:00"))
 	fmt.Fprintf(&b, "%s %s %s\n", r.method, r.url, proto)
-	for _, e := range collectHeaders(r.header, r.host, r.contentLength, r.hasBody) {
+	for _, e := range entries {
 		fmt.Fprintf(&b, "%s: %s\n", e.key, e.value)
 	}
 	b.WriteString("\n")
@@ -208,14 +301,28 @@ func formatRequestDump(r dumpRequest, preview []byte, total int64) string {
 	}
 
 	fmt.Fprintf(&b, "===== END DEBUG HTTP #%d =====\n", id)
-	return b.String()
+
+	return CapturedRequest{
+		ID:        id,
+		TS:        now.UnixMilli(),
+		Time:      now.Format("15:04:05"),
+		Transport: transport,
+		Method:    r.method,
+		URL:       r.url,
+		Host:      r.host,
+		BodyTotal: total,
+		BodyShown: len(preview),
+		Redacted:  redacted,
+		Text:      b.String(),
+	}
 }
 
 type headerEntry struct{ key, value string }
 
 // collectHeaders 把请求头整理成稳定顺序的输出。Host 优先，其次 Content-Length /
-// Transfer-Encoding，其余按名字排序，同名的多个值各占一行。
-func collectHeaders(h map[string][]string, host string, contentLength int64, hasBody bool) []headerEntry {
+// Transfer-Encoding，其余按名字排序，同名的多个值各占一行。第二返回值表示是否
+// 真的打码了某个凭证头（面板据此显示「已打码」标记）。
+func collectHeaders(h map[string][]string, host string, contentLength int64, hasBody bool) ([]headerEntry, bool) {
 	lower := make(map[string]bool, len(h))
 	for k := range h {
 		lower[strings.ToLower(k)] = true
@@ -248,17 +355,21 @@ func collectHeaders(h map[string][]string, host string, contentLength int64, has
 	})
 
 	secrets := debugHTTPSecrets.Load()
+	redacted := false
 	for _, k := range keys {
 		vals := h[k]
 		if len(vals) == 0 {
 			entries = append(entries, headerEntry{textproto.CanonicalMIMEHeaderKey(k), ""})
 			continue
 		}
+		if !secrets && sensitiveHeaders[strings.ToLower(k)] {
+			redacted = true
+		}
 		for _, v := range vals {
 			entries = append(entries, headerEntry{textproto.CanonicalMIMEHeaderKey(k), redactHeader(k, v, secrets)})
 		}
 	}
-	return entries
+	return entries, redacted
 }
 
 // sensitiveHeaders 默认打码的头：带凭证的那些。--debug-http-secrets 可看明文。

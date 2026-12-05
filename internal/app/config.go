@@ -16,8 +16,8 @@ type Config struct {
 	GeminiBL       string `json:"gemini_bl"`
 	DefaultModel   string `json:"default_model"`
 	LogRequests    bool   `json:"log_requests"`
-	// DebugHTTP 把每条发往上游的请求（方法、URL、全部请求头、可选 body 预览）转储出来。
-	// 这是调试开关，默认关；面板里可随时开关，见 debug_http.go 与 --debug-http。
+	// DebugHTTP 把每条发往上游的请求（方法、URL、全部请求头、可选 body 预览）留在内存
+	// 供面板「HTTP 抓包」页查看。默认开；--debug-http 额外抄到 stderr。见 debug_http.go。
 	DebugHTTP     bool   `json:"debug_http"`
 	CookieFile    string `json:"cookie_file"`
 	Proxy         string `json:"proxy"` // 只用于启动时播种代理池，见 seedProxiesFromConfig
@@ -98,7 +98,7 @@ func defaultConfig() Config {
 		GeminiBL:       "boq_gemini-web-uiserver_20261007.01_p0",
 		DefaultModel:   "gemini-3.6-flash",
 		LogRequests:    true,
-		DebugHTTP:      false,
+		DebugHTTP:      true,
 		CookieFile:     "",
 		Proxy:          "",
 		Impersonate:    "chrome_146",

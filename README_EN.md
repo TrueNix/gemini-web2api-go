@@ -348,6 +348,7 @@ URL's content) is not implemented yet.
 
 - **Overview** — 24h KPIs, request volume / P50 latency dual-axis chart, per-model and per-proxy breakdowns, IP rate-limit usage, one-click connectivity check
 - **Requests** — request log (metadata only, no prompt/response content), status/model filters, pagination
+- **HTTP dump** — the latest 200 upstream requests captured in memory (method, full URL, every header, body preview). Click a row to view the raw request and copy it; "copy all" grabs the current buffer. Cookie / Authorization values are redacted unless `--debug-http-secrets` is used. Capture is on by default (`debug_http` in Settings)
 - **Proxy pool** — runtime CRUD, enable/disable, circuit breaker on repeated failures (each proxy is its own IP slot)
 - **Cookie pool** — import multiple signed-in Google accounts; requests rotate through them **least-recently-used first**. One-click "check" tells you whether an account is still signed in, and **dead accounts are flagged in red** so you know which to re-import; `__Secure-1PSIDTS` is rotated automatically plus a 10-minute keepalive; each account is pinned to its own exit; when several Google accounts are signed in to one browser, the "account index" picks which one to use. The list shows redacted summaries only (cookie count / key entries / last 4 of SAPISID / failure count)
 - **System logs** — recent service logs (in-memory ring buffer, never written to disk), filterable by level and copyable; API `GET /admin/api/logs?format=text&tail=100`
@@ -535,17 +536,20 @@ All flags:
 | `--proxy` | imports this proxy into the proxy pool at startup |
 | `--impersonate` | TLS fingerprint profile |
 | `--version` | print version and exit (this is what the Docker healthcheck runs) |
-| `--debug-http` | dump every upstream request (method, full URL, all headers, optional body preview) to stderr |
-| `--debug-http-file` | write those dumps to this file instead (append, 0600) |
+| `--debug-http` | echo captured upstream requests to stderr (capture itself is on by default) |
+| `--debug-http-file` | write those echoes to this file instead (append, 0600) |
 | `--debug-http-secrets` | include Cookie / Authorization values in dumps (redacted by default) |
 | `--debug-http-body` | bytes of request body to preview, default 1024, `0` = headers only |
 
-`--debug-http` prints the request as it enters the transport: the application headers plus
+Captured requests are kept in memory (latest 200, cleared on restart) and shown on the panel's
+**HTTP dump** page, where each one can be viewed and copied as raw text. Capture is on by
+default; turn it off with the **debug_http** toggle under Settings → data & logs.
+`--debug-http` additionally echoes every captured request to stderr (or `--debug-http-file`).
+
+The dump is the request as it enters the transport: the application headers plus
 `Host` / `Content-Length`. Headers the transport adds later (`Accept-Encoding`, `Connection`)
 don't appear — for byte-exact traffic capture, point a proxy slot at mitmproxy. Cookie and
-`Authorization` values are redacted unless `--debug-http-secrets` is passed. The panel's
-**debug_http** toggle (Settings → data & logs) turns the same dump on and off at runtime;
-dumps go to the process stderr (or `--debug-http-file`), not the in-memory log ring.
+`Authorization` values are redacted unless `--debug-http-secrets` is passed.
 
 ## Cookie (optional)
 

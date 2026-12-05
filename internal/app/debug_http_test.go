@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,11 +30,14 @@ func withDebugGlobals(t *testing.T, enabled, secrets bool, bodyLimit int, w io.W
 
 	prevSecrets := debugHTTPSecrets.Swap(secrets)
 	prevLimit := debugHTTPBodyLimit.Swap(int64(bodyLimit))
+	prevConsole := debugHTTPConsole.Swap(true)
 
 	debugHTTPWriterMu.Lock()
 	prevWriter := debugHTTPWriter
 	debugHTTPWriter = w
 	debugHTTPWriterMu.Unlock()
+
+	debugHTTPRing.Clear()
 
 	t.Cleanup(func() {
 		rtMu.Lock()
@@ -41,9 +45,11 @@ func withDebugGlobals(t *testing.T, enabled, secrets bool, bodyLimit int, w io.W
 		rtMu.Unlock()
 		debugHTTPSecrets.Store(prevSecrets)
 		debugHTTPBodyLimit.Store(prevLimit)
+		debugHTTPConsole.Store(prevConsole)
 		debugHTTPWriterMu.Lock()
 		debugHTTPWriter = prevWriter
 		debugHTTPWriterMu.Unlock()
+		debugHTTPRing.Clear()
 	})
 
 	if bw, ok := w.(*bytes.Buffer); ok {
@@ -71,7 +77,7 @@ func TestDumpHTTPRequestRedactsAndKeepsAllHeadersAndBody(t *testing.T) {
 	req.Header.Add("Accept", "text/plain")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
 
-	dump := dumpHTTPRequest(req)
+	dump := captureHTTPRequest(req, "proxy").Text
 
 	checks := []string{
 		"POST https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=abc&bl=boq HTTP/1.1",
@@ -117,7 +123,7 @@ func TestDumpHTTPRequestSecretsFlagRevealsValues(t *testing.T) {
 	req.Header.Set("Cookie", "SID=secret-sid; HSID=secret-hsid")
 	req.Header.Set("Authorization", "Bearer secret-token")
 
-	dump := dumpHTTPRequest(req)
+	dump := captureHTTPRequest(req, "proxy").Text
 	for _, want := range []string{"SID=secret-sid", "HSID=secret-hsid", "Authorization: Bearer secret-token"} {
 		if !strings.Contains(dump, want) {
 			t.Errorf("secrets dump missing %q\n%s", want, dump)
@@ -133,7 +139,7 @@ func TestDumpHTTPRequestBodyTruncation(t *testing.T) {
 
 	body := strings.Repeat("a", 100)
 	req, _ := http.NewRequest("POST", "https://example.test/upload", strings.NewReader(body))
-	dump := dumpHTTPRequest(req)
+	dump := captureHTTPRequest(req, "proxy").Text
 
 	if !strings.Contains(dump, "-- body: 100 bytes total, first 10 shown --") {
 		t.Errorf("missing truncation banner\n%s", dump)
@@ -152,7 +158,7 @@ func TestDumpHTTPRequestHeadersOnlyWhenBodyLimitZero(t *testing.T) {
 	withDebugGlobals(t, false, false, 0, nil)
 
 	req, _ := http.NewRequest("POST", "https://example.test/x", strings.NewReader("payload"))
-	dump := dumpHTTPRequest(req)
+	dump := captureHTTPRequest(req, "proxy").Text
 	if strings.Contains(dump, "payload") || strings.Contains(dump, "-- body") {
 		t.Errorf("body should be absent when limit=0\n%s", dump)
 	}
@@ -246,6 +252,152 @@ func TestDebugTransportLiveToggle(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "https://example.test/two") {
 		t.Fatalf("enabled transport did not dump:\n%s", buf.String())
+	}
+}
+
+func TestCaptureStoresRawTextInRing(t *testing.T) {
+	withDebugGlobals(t, false, false, 64, nil)
+
+	req, _ := http.NewRequest("POST", "https://gemini.google.com/_/BardChatUi/data/batchexecute?rpcids=abc",
+		strings.NewReader(`{"x":1}`))
+	req.Header.Set("Cookie", "SID=secret")
+	req.Header.Set("X-Goog-AuthUser", "0")
+
+	c := captureHTTPRequest(req, "direct")
+	recordCapturedRequest(c)
+
+	if c.ID == 0 || c.Method != "POST" || c.Host != "gemini.google.com" {
+		t.Fatalf("bad capture metadata: %+v", c)
+	}
+	if c.Transport != "direct" || c.BodyTotal != int64(len(`{"x":1}`)) || c.BodyShown != len(`{"x":1}`) {
+		t.Errorf("capture = %+v", c)
+	}
+	if !c.Redacted {
+		t.Error("Redacted should be true when a Cookie was masked")
+	}
+	if !strings.Contains(c.Text, "Cookie: SID=<redacted>") || strings.Contains(c.Text, "secret") {
+		t.Errorf("text not redacted:\n%s", c.Text)
+	}
+
+	if got := debugHTTPRing.Len(); got != 1 {
+		t.Fatalf("ring len = %d", got)
+	}
+	got, ok := debugHTTPRing.Get(c.ID)
+	if !ok || got.Text == "" {
+		t.Fatalf("ring Get = %+v ok=%v", got, ok)
+	}
+	list := debugHTTPRing.List(10, false)
+	if len(list) != 1 || list[0].Text != "" {
+		t.Errorf("list should omit text: %+v", list)
+	}
+	if full := debugHTTPRing.List(10, true); len(full) != 1 || full[0].Text == "" {
+		t.Error("full list should include text")
+	}
+}
+
+func TestRingCapacityKeepsNewest(t *testing.T) {
+	debugHTTPRing.Clear()
+	t.Cleanup(debugHTTPRing.Clear)
+	for i := 1; i <= debugHTTPRingCapacity+5; i++ {
+		debugHTTPRing.Add(CapturedRequest{ID: uint64(i), Method: "GET"})
+	}
+	if got := debugHTTPRing.Len(); got != debugHTTPRingCapacity {
+		t.Fatalf("len = %d, want %d", got, debugHTTPRingCapacity)
+	}
+	list := debugHTTPRing.List(0, false)
+	if list[0].ID != uint64(debugHTTPRingCapacity+5) {
+		t.Errorf("newest = %d", list[0].ID)
+	}
+	if last := list[len(list)-1].ID; last != 6 {
+		t.Errorf("oldest kept = %d, want 6", last)
+	}
+}
+
+func TestCaptureDoesNotRequireConsoleOutput(t *testing.T) {
+	buf := withDebugGlobals(t, true, false, 0, nil)
+	rtMu.Lock()
+	rtVal.DebugHTTP = true
+	rtMu.Unlock()
+	debugHTTPConsole.Store(false)
+
+	tr := &debugTransport{base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	req, _ := http.NewRequest("GET", "https://example.test/quiet", nil)
+	if _, err := tr.RoundTrip(req); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len() != 0 {
+		t.Errorf("console output should be off:\n%s", buf.String())
+	}
+	if debugHTTPRing.Len() != 1 {
+		t.Errorf("ring len = %d, want 1", debugHTTPRing.Len())
+	}
+}
+
+func TestAdminHTTPDumpAPI(t *testing.T) {
+	withDebugGlobals(t, true, false, 0, nil)
+
+	req, _ := http.NewRequest("GET", "https://example.test/a", nil)
+	c := captureHTTPRequest(req, "proxy")
+	recordCapturedRequest(c)
+
+	// 列表：带元数据，不带完整文本
+	rr := httptest.NewRecorder()
+	handleAdminHTTPDump(rr, httptest.NewRequest("GET", "/admin/api/httpdump?limit=10", nil))
+	if rr.Code != 200 {
+		t.Fatalf("list status = %d: %s", rr.Code, rr.Body.String())
+	}
+	var list struct {
+		Items    []CapturedRequest `json:"items"`
+		Total    int               `json:"total"`
+		Capacity int               `json:"capacity"`
+		Capture  bool              `json:"capture"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].Text != "" || list.Total != 1 || !list.Capture {
+		t.Fatalf("list = %+v", list)
+	}
+
+	// 详情：带完整文本
+	rr = httptest.NewRecorder()
+	handleAdminHTTPDump(rr, httptest.NewRequest("GET",
+		fmt.Sprintf("/admin/api/httpdump?id=%d", c.ID), nil))
+	if rr.Code != 200 {
+		t.Fatalf("detail status = %d", rr.Code)
+	}
+	var detail CapturedRequest
+	if err := json.Unmarshal(rr.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.ID != c.ID || detail.Text == "" {
+		t.Fatalf("detail = %+v", detail)
+	}
+
+	// 纯文本：复制全部用
+	rr = httptest.NewRecorder()
+	handleAdminHTTPDump(rr, httptest.NewRequest("GET", "/admin/api/httpdump?format=text&limit=10", nil))
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "GET https://example.test/a") {
+		t.Fatalf("text = %q", rr.Body.String())
+	}
+	if ct := rr.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Errorf("content-type = %q", ct)
+	}
+
+	// 清空
+	rr = httptest.NewRecorder()
+	handleAdminHTTPDump(rr, httptest.NewRequest("DELETE", "/admin/api/httpdump", nil))
+	if rr.Code != 200 || debugHTTPRing.Len() != 0 {
+		t.Fatalf("clear status=%d len=%d", rr.Code, debugHTTPRing.Len())
+	}
+
+	// 未知 id
+	rr = httptest.NewRecorder()
+	handleAdminHTTPDump(rr, httptest.NewRequest("GET", "/admin/api/httpdump?id=999999", nil))
+	if rr.Code != 404 {
+		t.Errorf("missing id status = %d", rr.Code)
 	}
 }
 
@@ -367,7 +519,7 @@ func TestSetupDebugHTTPWritesFile(t *testing.T) {
 	path := t.TempDir() + "/dump.log"
 	withDebugGlobals(t, false, false, 64, os.Stderr)
 
-	setupDebugHTTP(path, true, 64)
+	setupDebugHTTP(path, true, 64, true)
 	debugHTTPWriterMu.Lock()
 	writer := debugHTTPWriter
 	debugHTTPWriterMu.Unlock()
