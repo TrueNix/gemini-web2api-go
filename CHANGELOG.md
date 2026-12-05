@@ -2,6 +2,22 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 4.35.0
+
+### Added
+
+- **HTTP request dump / inspection.** Every upstream request (method, full URL, all
+  headers, optional body preview) is captured on both transports (direct tls-client and
+  proxied stdlib), kept in a 200-entry in-memory ring, and shown in the new **HTTP Dump**
+  admin page. Entries can be viewed and copied as raw text; the page also has copy-all,
+  clear buffer, auto-refresh and a live capture toggle. New API:
+  `GET/DELETE /admin/api/httpdump` (list/detail/copy-all/clear). New flags:
+  `--debug-http`, `--debug-http-file`, `--debug-http-secrets`, `--debug-http-body`.
+  Capture is on by default; Cookie/Authorization values are redacted unless
+  `--debug-http-secrets` is passed.
+- English documentation for the feature: `docs/DEBUG_HTTP.md` and the
+  "Debugging upstream requests" section in `README_EN.md`.
+
 ## 4.34.1
 
 ### 修复
