@@ -1,0 +1,15 @@
+HTTP/2 fingerprint observed by a local TLS+h2 capture server
+
+Chrome 158 / tls-client Chrome_146 (identical):
+  SETTINGS: HEADER_TABLE_SIZE=65536, ENABLE_PUSH=0, INITIAL_WINDOW_SIZE=6291456, MAX_HEADER_LIST_SIZE=262144
+  connection WINDOW_UPDATE: 15663105
+  pseudo-header order: :method, :authority, :scheme, :path
+  regular headers: request-specific Chrome order (content-length / CH hints / user-agent / content-type /
+                   accept / origin / sec-fetch-* / referer / accept-encoding / accept-language / cookie / priority)
+
+Go stdlib (tool through a proxy):
+  SETTINGS: ENABLE_PUSH=0, INITIAL_WINDOW_SIZE=4194304, MAX_FRAME_SIZE=1048576, MAX_HEADER_LIST_SIZE=10485760
+            (no HEADER_TABLE_SIZE -> default 4096)
+  connection WINDOW_UPDATE: 1073741824
+  pseudo-header order: :authority, :method, :path, :scheme
+  regular headers: alphabetical (Go h2 encoder), accept-encoding: gzip added by transport

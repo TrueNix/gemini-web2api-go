@@ -1,0 +1,26 @@
+===== DEBUG HTTP #1 2026-12-05T09:47:11.079+02:00 =====
+POST https://gemini.google.com/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate?bl=boq_gemini-web-uiserver_20261007.01_p0&hl=en&_reqid=456831&rt=c HTTP/1.1
+Host: gemini.google.com
+Content-Length: 942
+Accept: */*
+Accept-Language: en-US,en;q=0.9
+Content-Type: application/x-www-form-urlencoded;charset=UTF-8
+Origin: https://gemini.google.com
+Referer: https://gemini.google.com/app
+Sec-Ch-Ua: "Chromium";v="146", "Google Chrome";v="146", "Not?A_Brand";v="24"
+Sec-Ch-Ua-Mobile: ?0
+Sec-Ch-Ua-Platform: "Windows"
+Sec-Fetch-Dest: empty
+Sec-Fetch-Mode: cors
+Sec-Fetch-Site: same-origin
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36
+X-Goog-Authuser: 0
+X-Goog-Ext-525001261-Jspb: [1,null,null,null,"cf41b0e0dd7d53e5",null,null,0,[4,5,6,8],null,null,1,null,null,1,1,"916a8e17-e6ae-482d-8cd6-825de6f886b1"]
+X-Goog-Ext-525005358-Jspb: ["47531df7-626f-4612-ad64-5f5af84f7aee",1]
+X-Goog-Ext-73010989-Jspb: [0]
+X-Goog-Ext-73010990-Jspb: [0,0,0]
+X-Same-Domain: 1
+
+-- body: 942 bytes --
+f.req=%5Bnull%2C%22%5B%5B%5C%22Say+compare+in+one+word%5C%22%2C0%2Cnull%2Cnull%2Cnull%2Cnull%2C0%5D%2C%5B%5C%22en%5C%22%5D%2C%5B%5C%22%5C%22%2C%5C%22%5C%22%2C%5C%22%5C%22%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5C%22%5C%22%5D%2Cnull%2Cnull%2Cnull%2C%5B0%5D%2C1%2Cnull%2Cnull%2C1%2C0%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5B%5B0%5D%5D%2C0%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C1%2Cnull%2Cnull%2C%5B4%5D%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5B1%5D%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C0%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C%5C%2247531df7-626f-4612-ad64-5f5af84f7aee%5C%22%2Cnull%2C%5B%5D%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C1%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C1%2C1%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2Cnull%2C0%2Cnull%2Cnull%2Cnull%2Cnull%2C0%2Cnull%2Cnull%5D%22%5D
+===== END DEBUG HTTP #1 =====
