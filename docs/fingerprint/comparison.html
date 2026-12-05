@@ -188,6 +188,24 @@ td.tool-cell{color:#7c2d12}
 .callout{background:#f8fafc;border:1px solid var(--line);border-radius:14px;padding:14px 16px;
          font-size:12px;color:#475569;margin-top:12px}
 .callout b{color:var(--ink)}
+/* same-model controlled test */
+.promptbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#f8fafc;border:1px solid var(--line);
+           border-radius:12px;padding:11px 14px;font-size:12.5px;margin-bottom:14px}
+.promptbar .label{font-size:10px;letter-spacing:.09em;color:var(--muted);font-weight:800}
+.promptbar .sep{color:#94a3b8}
+.promptbar .answer{color:var(--green);font-weight:600}
+.same-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+.scard{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:#fff}
+.scard h4{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+.scard .hex{font-family:var(--mono);font-size:11px;color:#334155;margin-bottom:6px}
+.scard .mini{font-size:11.5px;color:var(--muted);line-height:1.55}
+.scard .mini b{color:var(--ink);font-weight:600}
+.scard.chrome{border-top:3px solid var(--blue)}
+.scard.lite{border-top:3px solid var(--amber)}
+.scard.flash{border-top:3px solid var(--purple)}
+.status-ok{color:var(--green);font-weight:700}
+.status-no{color:var(--red);font-weight:700}
+
 @media print{
   body{background:#fff;padding:0}
   .page{width:100%}
@@ -376,7 +394,7 @@ td.tool-cell{color:#7c2d12}
       <div class="botguard">
         <h4><span style="font-size:15px">⚠</span> The BotGuard gap (slots 3 / 4)</h4>
         <div class="bg-row">
-          <div class="bg-box"><div class="lab">Chrome 158</div><div class="val">1,592-byte token<br>+ 32-hex hash</div></div>
+          <div class="bg-box"><div class="lab">Chrome 158</div><div class="val">~1.6 KB token<br>+ 32-hex hash</div></div>
           <div class="bg-arrow">→</div>
           <div class="bg-box"><div class="lab">Tool</div><div class="val bg-null">null<br>null</div></div>
         </div>
@@ -593,6 +611,69 @@ td.tool-cell{color:#7c2d12}
 </section>
 
 
+<section>
+  <div class="sec-head"><span class="sec-num">07</span><h2>Controlled test — same prompt, same model</h2>
+    <span class="hint">Chrome Auto vs tool flash-lite vs tool 3.6-flash · anonymous · same text</span></div>
+  <div class="card">
+    <div class="promptbar">
+      <span class="label">PROMPT</span><span class="mono">“Say same model in one word”</span>
+      <span class="sep">→</span>
+      <span class="answer">Chrome: “Identical” · flash-lite: “Identical” · 3.6-flash: “Identical”</span>
+    </div>
+    <div class="same-cards">
+      <div class="scard chrome"><h4>Chrome · Auto</h4><div class="hex">cf41b0e0dd7d53e5</div>
+        <div class="mini">mode <b>6</b> · thinking <b>0</b> · locale <b>en-US</b><br>
+        BotGuard <b>1,669 B + hash</b> · inner[41] <b>2</b></div></div>
+      <div class="scard lite"><h4>Tool · gemini-3.5-flash-lite</h4><div class="hex">cf41b0e0dd7d53e5</div>
+        <div class="mini">mode <b>1</b> · thinking <b>1</b> · locale <b>en</b><br>
+        BotGuard <b>null</b> · inner[41] <b>1</b></div></div>
+      <div class="scard flash"><h4>Tool · gemini-3.6-flash</h4><div class="hex">fbb127bbb056c959</div>
+        <div class="mini">mode <b>6</b> · thinking <b>1</b> · locale <b>en</b><br>
+        BotGuard <b>null</b> · inner[41] <b>1</b></div></div>
+    </div>
+    <table>
+      <thead><tr><th style="width:20%">Signal</th><th style="width:26%">Chrome Auto</th>
+        <th style="width:27%">Tool flash-lite</th><th>Tool 3.6-flash</th></tr></thead>
+      <tbody>
+        <tr><td>model hex</td><td class="mono">cf41b0e0dd7d53e5</td>
+          <td><span class="status-ok">✓ same</span></td>
+          <td><span class="status-no">✗</span> <span class="mono">fbb127…</span></td></tr>
+        <tr><td>mode (inner[79])</td><td>6</td>
+          <td><span class="status-no">✗ 1</span></td>
+          <td><span class="status-ok">✓ 6</span></td></tr>
+        <tr><td>thinking (inner[80])</td><td>0 (absent)</td>
+          <td><span class="status-no">✗ 1</span></td>
+          <td><span class="status-no">✗ 1</span></td></tr>
+        <tr><td>locale</td><td>en-US</td>
+          <td><span class="status-no">✗ en</span></td>
+          <td><span class="status-no">✗ en</span></td></tr>
+        <tr><td>inner[41]</td><td>[2]</td>
+          <td><span class="status-no">✗ [1]</span></td>
+          <td><span class="status-no">✗ [1]</span></td></tr>
+        <tr><td>inner[30]</td><td class="mono">04 1b 1c 10 13 0c</td>
+          <td><span class="status-no">✗ [4]</span></td>
+          <td><span class="status-no">✗ [4]</span></td></tr>
+        <tr><td>inner[98]</td><td>1</td>
+          <td><span class="status-no">✗ 0</span></td>
+          <td><span class="status-no">✗ 0</span></td></tr>
+        <tr><td>BotGuard slots</td><td>1,669 B + 32-hex hash</td>
+          <td><span class="status-no">✗ null / null</span></td>
+          <td><span class="status-no">✗ null / null</span></td></tr>
+        <tr><td>answer text</td><td>Identical</td><td><span class="status-ok">✓ Identical</span></td>
+          <td><span class="status-ok">✓ Identical</span></td></tr>
+      </tbody>
+    </table>
+    <div class="callout" style="margin-top:14px">
+      <b>Same answer, not the same request.</b> Chrome's Auto request uses the flash-lite hex with
+      mode 6 and no thinking slot; the tool's flash-lite matches the hex but sends mode 1 / thinking 1;
+      the tool's 3.6-flash matches mode 6 but sends a different hex and thinking 1. No tool setting
+      reproduces Chrome's <span class="mono">cf41… + mode 6 + think 0 + BotGuard</span> combination.
+      This is independent of the TLS/header gaps — those are still present.
+    </div>
+  </div>
+</section>
+
+
 <div class="footer">
   <b>Evidence:</b>
   <a href="tls_summary.json">tls_summary.json</a> ·
@@ -600,9 +681,10 @@ td.tool-cell{color:#7c2d12}
   <a href="browser_processsession_slots.txt">Chrome payload slots</a> ·
   <a href="tool_processsession_ofs0.json">Tool ofs=0 JSON</a> ·
   <a href="tool_legacy_inner.json">Tool legacy inner</a> ·
+  <a href="same_prompt_slots.txt">same-prompt test</a> ·
   <a href="../FINGERPRINT_COMPARISON.md">full report</a><br>
   Captured 2026-12-05 · Chrome 158.0.8127.88 (headless, anonymous) · tool v4.34.1 + debug dump ·
-  commit 28b0d3b. Chrome's TLS GREASE/order randomizes per connection; canonical sets used for set comparison.
+  branch feat/debug-http-dump. Chrome's TLS GREASE/order randomizes per connection; canonical sets used for set comparison.
 </div>
 
 </div>

@@ -256,6 +256,36 @@ browser was in Auto mode while the tool requested Flash-Lite; the locale, BotGua
 [`docs/fingerprint/tool_processsession_ofs0.json`](fingerprint/tool_processsession_ofs0.json),
 [`docs/fingerprint/tool_legacy_inner.json`](fingerprint/tool_legacy_inner.json).
 
+## 5.2 Controlled test: same prompt, same model
+
+Prompt `"Say same model in one word"` was sent through the real Chrome UI (Auto) and through
+the tool with `gemini-3.5-flash-lite` and `gemini-3.6-flash`. All three returned
+`Identical`, so the comparison below is about wire parameters, not output.
+
+Chrome Auto selected the flash-lite hex (`cf41b0e0dd7d53e5`), but sent it with mode 6 and
+thinking 0. The tool's flash-lite sends the same hex with mode 1 and thinking 1; the tool's
+3.6-flash matches mode 6 but sends `fbb127bbb056c959` and thinking 1. **No current tool
+setting reproduces Chrome's `cf41… + mode 6 + think 0 + BotGuard` combination.**
+
+| signal | Chrome Auto | tool flash-lite | tool 3.6-flash |
+|---|---|---|---|
+| model hex | `cf41b0e0dd7d53e5` | `cf41b0e0dd7d53e5` | `fbb127bbb056c959` |
+| mode (inner[79]) | 6 | **1** | 6 |
+| thinking (inner[80]) | 0 (absent) | **1** | **1** |
+| locale | en-US | en | en |
+| inner[41] | `[2]` | `[1]` | `[1]` |
+| inner[30] | `04 1b 1c 10 13 0c` | `[4]` | `[4]` |
+| inner[98] | 1 | 0 | 0 |
+| BotGuard slots | 1,669 B + 32-hex hash | null / null | null / null |
+| answer | Identical | Identical | Identical |
+
+This removes the earlier "different model" caveat: even with the same upstream model and
+the same answer, the payload differs in mode, thinking, locale, slot 30, slot 41, slot 98,
+and the BotGuard tokens. The TLS/header differences from the earlier sections are unchanged.
+Focused visual: [`comparison_same_model.png`](fingerprint/comparison_same_model.png).
+Evidence: [`docs/fingerprint/same_prompt_slots.txt`](fingerprint/same_prompt_slots.txt),
+[`docs/fingerprint/same_prompt.json`](fingerprint/same_prompt.json).
+
 ## 6. Request sequence
 
 Chrome loaded the document, JS bundles, fonts, ads/telemetry (34 POSTs in this run),
