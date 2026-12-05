@@ -189,6 +189,16 @@ td.tool-cell{color:#7c2d12}
          font-size:12px;color:#475569;margin-top:12px}
 .callout b{color:var(--ink)}
 /* same-model controlled test */
+.avail{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+.avail-col{border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:#fbfcfe}
+.avail-h{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:800;margin-bottom:7px}
+.avail-item{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;padding:3px 0;border-bottom:1px dotted #e6ebf2}
+.avail-item:last-child{border-bottom:none}
+.avail-item .s{color:var(--muted);font-size:10.5px}
+.avail-item.ok .n:before{content:"✓ ";color:var(--green);font-weight:800}
+.avail-item.off{color:#64748b}
+.avail-item.off .n:before{content:"✕ ";color:var(--red);font-weight:800}
+.avail-note{font-size:11.5px;color:var(--muted);margin:-4px 0 14px}
 .promptbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#f8fafc;border:1px solid var(--line);
            border-radius:12px;padding:11px 14px;font-size:12.5px;margin-bottom:14px}
 .promptbar .label{font-size:10px;letter-spacing:.09em;color:var(--muted);font-weight:800}
@@ -613,8 +623,26 @@ td.tool-cell{color:#7c2d12}
 
 <section>
   <div class="sec-head"><span class="sec-num">07</span><h2>Controlled test — same prompt, same model</h2>
-    <span class="hint">Chrome Auto vs tool flash-lite vs tool 3.6-flash · anonymous · same text</span></div>
+    <span class="hint">only Auto is enabled anonymously · same prompt sent through all three</span></div>
   <div class="card">
+    <div class="avail">
+      <div class="avail-col">
+        <div class="avail-h">Chrome picker · anonymous</div>
+        <div class="avail-item ok"><span class="n">Auto</span><span class="s">enabled · mode-id cf41…</span></div>
+        <div class="avail-item off"><span class="n">4 Hydrogen</span><span class="s">disabled · sign-in required</span></div>
+        <div class="avail-item off"><span class="n">4 Neon</span><span class="s">disabled · sign-in required</span></div>
+        <div class="avail-item off"><span class="n">4 Carbon</span><span class="s">disabled · sign-in required</span></div>
+      </div>
+      <div class="avail-col">
+        <div class="avail-h">Tool · anonymous</div>
+        <div class="avail-item ok"><span class="n">gemini-3.6-flash</span><span class="s">200 · Auto mode</span></div>
+        <div class="avail-item ok"><span class="n">gemini-3.5-flash-lite</span><span class="s">200 · model Auto picked</span></div>
+        <div class="avail-item off"><span class="n">gemini-4-hydrogen</span><span class="s">400 · cookie required</span></div>
+        <div class="avail-item off"><span class="n">gemini-4-neon</span><span class="s">400 · cookie required</span></div>
+        <div class="avail-item off"><span class="n">gemini-4-carbon</span><span class="s">400 · cookie required</span></div>
+      </div>
+    </div>
+    <div class="avail-note">The only browser-usable model anonymously is <b>Auto</b>. The other three are disabled in the picker and rejected by the tool without a cookie — there is no anonymous same-model pair to compare for them.</div>
     <div class="promptbar">
       <span class="label">PROMPT</span><span class="mono">“Say same model in one word”</span>
       <span class="sep">→</span>
@@ -682,6 +710,7 @@ td.tool-cell{color:#7c2d12}
   <a href="tool_processsession_ofs0.json">Tool ofs=0 JSON</a> ·
   <a href="tool_legacy_inner.json">Tool legacy inner</a> ·
   <a href="same_prompt_slots.txt">same-prompt test</a> ·
+  <a href="model_availability.txt">model availability</a> ·
   <a href="../FINGERPRINT_COMPARISON.md">full report</a><br>
   Captured 2026-12-05 · Chrome 158.0.8127.88 (headless, anonymous) · tool v4.34.1 + debug dump ·
   branch feat/debug-http-dump. Chrome's TLS GREASE/order randomizes per connection; canonical sets used for set comparison.

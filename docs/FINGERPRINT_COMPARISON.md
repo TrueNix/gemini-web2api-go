@@ -256,7 +256,19 @@ browser was in Auto mode while the tool requested Flash-Lite; the locale, BotGua
 [`docs/fingerprint/tool_processsession_ofs0.json`](fingerprint/tool_processsession_ofs0.json),
 [`docs/fingerprint/tool_legacy_inner.json`](fingerprint/tool_legacy_inner.json).
 
-## 5.2 Controlled test: same prompt, same model
+## 5.2 Which browser-offered models are usable anonymously
+
+The Chrome picker offers Auto, 4 Hydrogen, 4 Neon and 4 Carbon, but only **Auto is
+enabled** for an anonymous session; the other three carry `aria-disabled=true` and a
+sign-in prompt, and clicking them does nothing. The tool's anonymous model list contains
+only `gemini-3.6-flash` and `gemini-3.5-flash-lite`; `gemini-4-hydrogen`, `gemini-4-neon`
+and `gemini-4-carbon` return HTTP 400 ("unavailable without a Google account cookie").
+
+There is therefore **no anonymous same-model pair** for 4 Hydrogen / 4 Neon / 4 Carbon.
+Auto is the only comparable route; for the test prompt it selected the 3.5 Flash-Lite hex
+`cf41b0e0dd7d53e5`.
+
+## 5.3 Controlled test: same prompt, same model
 
 Prompt `"Say same model in one word"` was sent through the real Chrome UI (Auto) and through
 the tool with `gemini-3.5-flash-lite` and `gemini-3.6-flash`. All three returned
@@ -283,6 +295,7 @@ This removes the earlier "different model" caveat: even with the same upstream m
 the same answer, the payload differs in mode, thinking, locale, slot 30, slot 41, slot 98,
 and the BotGuard tokens. The TLS/header differences from the earlier sections are unchanged.
 Focused visual: [`comparison_same_model.png`](fingerprint/comparison_same_model.png).
+Availability: [`docs/fingerprint/model_availability.txt`](fingerprint/model_availability.txt).
 Evidence: [`docs/fingerprint/same_prompt_slots.txt`](fingerprint/same_prompt_slots.txt),
 [`docs/fingerprint/same_prompt.json`](fingerprint/same_prompt.json).
 
