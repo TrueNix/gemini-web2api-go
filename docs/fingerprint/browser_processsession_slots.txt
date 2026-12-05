@@ -1,0 +1,21 @@
+Browser processSession ofs=0 payload, Chrome 158, anonymous.
+Decoded from req0___data__ (base64 protobuf). Field N maps to tool inner[N-1]
+(verified on fields 7/11/18/28/60/69 and on the empty prompt at ofs=0).
+
+slot 0  : prompt object, text "" (real prompt is sent in ofs=1)
+slot 1  : ["en-US"]                      <- locale, nested field 1 string
+slot 3  : 1592-byte opaque token         <- redacted here; tool sends null
+slot 4  : a6da6657035461320ed344b9fa3b0a93 (32 hex)  <- tool sends null
+slot 6  : [0]
+slot 7  : 1
+slot 10 : 1
+slot 17 : [[0]]
+slot 27 : 1
+slot 30 : bytes 04 1b 1c 10 13 0c       <- tool sends [4]
+slot 41 : [2]                            <- tool sends [1]
+slot 49 : 0                              <- tool sends 40 on paid modes (workaround)
+slot 59 : 234AFA0F-2BDA-4566-BE5D-0CCD5E57AFDE
+slot 68 : 1
+slot 79 : 6                              <- browser Auto mode; tool model may differ
+slot 80 : absent (0)                     <- tool sends 1 for normal
+slot 98 : 1                              <- tool sends null/0 for normal

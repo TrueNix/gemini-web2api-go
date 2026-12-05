@@ -24,6 +24,11 @@ type Config struct {
 	AdminEnabled   bool   `json:"admin_enabled"`
 	RetentionDays  int    `json:"retention_days"`
 
+	// DebugHTTP keeps every upstream request (method, URL, all headers, optional body
+	// preview) in memory for the admin "HTTP Dump" page. On by default; --debug-http
+	// also mirrors dumps to stderr. See debug_http.go.
+	DebugHTTP bool `json:"debug_http"`
+
 	// Per-IP rate limit (一个 slot = 直连/或一个代理),0 表示不限。
 	// 默认值取实测区间 80-180 的下沿，详见 ratelimit.go 的说明。
 	PerIPConcurrent int `json:"per_ip_concurrent"` // 瞬时并发上限
@@ -95,6 +100,7 @@ func defaultConfig() Config {
 		GeminiBL:       "boq_gemini-web-uiserver_20261007.01_p0",
 		DefaultModel:   "gemini-3.6-flash",
 		LogRequests:    true,
+		DebugHTTP:      true,
 		CookieFile:     "",
 		Proxy:          "",
 		Impersonate:    "chrome_146",

@@ -348,6 +348,7 @@ URL's content) is not implemented yet.
 
 - **Overview** — 24h KPIs, request volume / P50 latency dual-axis chart, per-model and per-proxy breakdowns, IP rate-limit usage, one-click connectivity check
 - **Requests** — request log (metadata only, no prompt/response content), status/model filters, pagination
+- **HTTP dump** — the latest 200 upstream requests captured in memory (method, full URL, every header, body preview). Click a row to view the raw request and copy it; "copy all" grabs the current buffer. Cookie / Authorization values are redacted unless `--debug-http-secrets` is used. Capture is on by default (`debug_http` in Settings)
 - **Proxy pool** — runtime CRUD, enable/disable, circuit breaker on repeated failures (each proxy is its own IP slot)
 - **Cookie pool** — import multiple signed-in Google accounts; requests rotate through them **least-recently-used first**. One-click "check" tells you whether an account is still signed in, and **dead accounts are flagged in red** so you know which to re-import; `__Secure-1PSIDTS` is rotated automatically plus a 10-minute keepalive; each account is pinned to its own exit; when several Google accounts are signed in to one browser, the "account index" picks which one to use. The list shows redacted summaries only (cookie count / key entries / last 4 of SAPISID / failure count)
 - **System logs** — recent service logs (in-memory ring buffer, never written to disk), filterable by level and copyable; API `GET /admin/api/logs?format=text&tail=100`
@@ -535,6 +536,46 @@ All flags:
 | `--proxy` | imports this proxy into the proxy pool at startup |
 | `--impersonate` | TLS fingerprint profile |
 | `--version` | print version and exit (this is what the Docker healthcheck runs) |
+| `--debug-http` | echo captured upstream requests to stderr (capture itself is on by default) |
+| `--debug-http-file` | write those echoes to this file instead (append, 0600) |
+| `--debug-http-secrets` | include Cookie / Authorization values in dumps (redacted by default) |
+| `--debug-http-body` | bytes of request body to preview, default 1024, `0` = headers only |
+
+## Debugging upstream requests
+
+**What changed**
+
+- Every request sent to Google is captured by default, at the point where it enters the
+  transport — method, full URL, all headers, and an optional body preview.
+- The latest 200 captures stay in memory (cleared on restart) and are exposed in the admin
+  panel under **HTTP dump** (sidebar), with view, per-request copy, copy-all and clear.
+- New API: `GET /admin/api/httpdump` (list), `?id=N` (detail), `?format=text` (copy-all),
+  `DELETE` (clear).
+- New flags: `--debug-http`, `--debug-http-file`, `--debug-http-secrets`,
+  `--debug-http-body`.
+- The **debug_http** toggle in Settings (and on the HTTP dump page) turns capture on/off at
+  runtime, no restart. Cookie / Authorization values are redacted by default.
+
+**How to use**
+
+1. **Panel:** open `/admin`, go to **HTTP dump**, click **View / Copy** on a row to see the
+   raw request and copy it. **Copy all** copies the current buffer, **Clear buffer** empties
+   it. Uncheck **Capture** to stop capturing.
+2. **CLI:** capture is on by default. Add `--debug-http` to also echo each capture to stderr
+   (useful with `docker logs`), or `--debug-http-file /path/dump.log` to append to a file.
+   `--debug-http-secrets` reveals Cookie / Authorization values; `--debug-http-body N` sets
+   the body preview size (`0` = headers only).
+3. **API:**
+
+   ```bash
+   curl -H "Authorization: Bearer <admin-token>" \
+        "http://localhost:8083/admin/api/httpdump?limit=50"
+   ```
+
+The dump is the request as it enters the transport: application headers plus
+`Host` / `Content-Length`. Headers the transport adds later (`Accept-Encoding`, `Connection`)
+don't appear — for byte-exact traffic capture, point a proxy slot at mitmproxy. Full details:
+[`docs/DEBUG_HTTP.md`](docs/DEBUG_HTTP.md).
 
 ## Cookie (optional)
 
@@ -882,4 +923,3 @@ MIT — see [LICENSE](LICENSE)
 - [LINUX DO](https://linux.do) — the community where this project is shared
 
 [![LinuxDo](https://img.shields.io/badge/%E7%A4%BE%E5%8C%BA-LinuxDo-blue?style=for-the-badge)](https://linux.do/)
-

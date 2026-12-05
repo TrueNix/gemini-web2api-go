@@ -1,0 +1,20 @@
+Browser (anonymous, Chrome 158) model picker — captured 2026-12-05
+  Auto (data-mode-id cf41b0e0dd7d53e5)   aria-disabled=false   selected
+  Everyday help / 4 Hydrogen             aria-disabled=true    sign-in required
+  Deeper analysis / 4 Neon               aria-disabled=true    sign-in required
+  Code & complex work / 4 Carbon         aria-disabled=true    sign-in required
+  Sign in / Get more access              aria-disabled=false
+
+Tool (anonymous) — GET /v1/models
+  gemini-3.6-flash
+  gemini-3.5-flash-lite
+
+Tool (anonymous) — POST /v1/chat/completions
+  gemini-4-hydrogen -> HTTP 400: unavailable without a Google account cookie
+  gemini-4-neon     -> HTTP 400: unavailable without a Google account cookie
+  gemini-4-carbon   -> HTTP 400: unavailable without a Google account cookie
+
+Conclusion: the only browser-usable model anonymously is Auto. The other three
+browser options are disabled without sign-in and the tool rejects them without a
+cookie, so no anonymous same-model comparison exists for them. Auto selected the
+3.5 Flash-Lite hex (cf41b0e0dd7d53e5) for the test prompt.

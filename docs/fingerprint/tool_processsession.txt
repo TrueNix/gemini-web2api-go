@@ -1,0 +1,20 @@
+===== DEBUG HTTP #4 2026-12-05T09:47:28.236+02:00 =====
+POST https://geminiweb-pa.clients6.google.com/v1/processSession?VER=8&RID=76726&CVER=22&X-HTTP-Session-Id=gsessionid&$httpHeaders=X-Goog-Api-Key%3AAIzaSyAPW83vB9zFQqfpMup_cMJdELqDQkWvTho%0D%0Ax-goog-ext-525001261-bin%3ACAEqEGNmNDFiMGUwZGQ3ZDUzZTV4AYABAQ%3D%3D%0D%0AX-WebChannel-Content-Type%3Aapplication%2Fjson%2Bprotobuf%0D%0A&zx=0givrh4t9qmg&t=1 HTTP/1.1
+Host: geminiweb-pa.clients6.google.com
+Content-Length: 7
+Accept: */*
+Accept-Language: en-US,en;q=0.9
+Content-Type: application/x-www-form-urlencoded
+Origin: https://gemini.google.com
+Referer: https://gemini.google.com/
+Sec-Ch-Ua: "Chromium";v="146", "Google Chrome";v="146", "Not?A_Brand";v="24"
+Sec-Ch-Ua-Mobile: ?0
+Sec-Ch-Ua-Platform: "Windows"
+Sec-Fetch-Dest: empty
+Sec-Fetch-Mode: cors
+Sec-Fetch-Site: same-site
+User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36
+
+-- body: 7 bytes --
+count=0
+===== END DEBUG HTTP #4 =====

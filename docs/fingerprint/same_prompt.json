@@ -1,0 +1,48 @@
+{
+  "prompt": "Say same model in one word",
+  "browser": {
+    "model_hex": "cf41b0e0dd7d53e5",
+    "mode": 6,
+    "think": 0,
+    "slot41_hex": "0802",
+    "slot30_hex": "041b1c10130c",
+    "slot98": 1,
+    "botguard_bytes": 1669,
+    "botguard_hash": "e0acd5a81cf83147042163c1d3dd84f3",
+    "locale": "en-US"
+  },
+  "tool_flash_lite": {
+    "model_hex": "cf41b0e0dd7d53e5",
+    "mode": 1,
+    "think": 1,
+    "slot41": [
+      1
+    ],
+    "slot30": [
+      4
+    ],
+    "slot98": null,
+    "botguard": [
+      null,
+      null
+    ],
+    "locale": "en"
+  },
+  "tool_flash_36": {
+    "model_hex": "fbb127bbb056c959",
+    "mode": 6,
+    "think": 1,
+    "slot41": [
+      1
+    ],
+    "slot30": [
+      4
+    ],
+    "slot98": null,
+    "botguard": [
+      null,
+      null
+    ],
+    "locale": "en"
+  }
+}

@@ -84,8 +84,11 @@ func getTLSClient() tls_client.HttpClient {
 		fmt.Fprintf(os.Stderr, "[client] tls-client init failed: %v\n", err)
 		os.Exit(1)
 	}
-	clientCache[key] = client
-	return client
+	// Cache the wrapped client: cache hits return the cached value, so storing the raw
+	// client would bypass debugTLSClient after the first request (seen in a live run).
+	wrapped := &debugTLSClient{HttpClient: client}
+	clientCache[key] = wrapped
+	return wrapped
 }
 
 // ─── Stdlib HTTP client for proxied requests ─────────────────────────────────
@@ -132,7 +135,7 @@ func getStdlibClient(proxyURL string) *http.Client {
 	}
 	c := &http.Client{
 		Timeout:   time.Duration(timeout) * time.Second,
-		Transport: t,
+		Transport: &debugTransport{base: t},
 		// 跟 tls-client 一致：不自动跟随重定向（302 是诊断信号）
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse

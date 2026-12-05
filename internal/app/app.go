@@ -42,6 +42,10 @@ func Run() {
 	dbPath := flag.String("db", "", "SQLite path (default: ./data/gemini.db)")
 	adminToken := flag.String("admin-token", "", "admin token (empty = no auth, only safe on 127.0.0.1)")
 	apiKey := flag.String("api-key", "", "API key for /v1/* (locked). Empty = use kv-table key (auto-gen on first boot, mutable from admin UI)")
+	debugHTTP := flag.Bool("debug-http", false, "echo captured upstream requests to stderr (capture is on by default)")
+	debugHTTPFile := flag.String("debug-http-file", "", "write --debug-http dumps to this file instead of stderr (append, 0600)")
+	debugHTTPSecrets := flag.Bool("debug-http-secrets", false, "do not redact Cookie/Authorization values in --debug-http dumps")
+	debugHTTPBody := flag.Int("debug-http-body", defaultDebugHTTPBodyLimit, "bytes of request body to include in --debug-http dumps (0 = headers only)")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 
@@ -72,6 +76,10 @@ func Run() {
 	if *adminToken != "" {
 		cfg.AdminToken = *adminToken
 	}
+	if *debugHTTP {
+		cfg.DebugHTTP = true
+	}
+	setupDebugHTTP(*debugHTTPFile, *debugHTTPSecrets, *debugHTTPBody, *debugHTTP || *debugHTTPFile != "")
 	if envTok := os.Getenv("ADMIN_TOKEN"); envTok != "" && cfg.AdminToken == "" {
 		cfg.AdminToken = envTok
 	}
@@ -79,6 +87,13 @@ func Run() {
 	// boot DB and load proxy pool
 	getDB()
 	initRuntimeConfig() // 面板改过的运行时配置盖在启动配置之上
+	if *debugHTTP {
+		// The command line is this run's explicit intent: even if the panel previously
+		// stored debug_http=false, turn it on now (the panel can still disable it later).
+		rtMu.Lock()
+		rtVal.DebugHTTP = true
+		rtMu.Unlock()
+	}
 	loadProxies()
 	seedProxiesFromConfig() // --proxy / 遗留静态代理并进代理池
 	seedCookiesFromConfig() // --cookie-file / 遗留单 cookie 并进 cookie 池
@@ -156,6 +171,7 @@ func Run() {
 		mux.HandleFunc("/admin/api/test", requireAuth(handleAdminTest))
 		mux.HandleFunc("/admin/api/video-quota", requireAuth(handleAdminVideoQuota))
 		mux.HandleFunc("/admin/api/logs", requireAuth(handleAdminLogs))
+		mux.HandleFunc("/admin/api/httpdump", requireAuth(handleAdminHTTPDump))
 	}
 
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)

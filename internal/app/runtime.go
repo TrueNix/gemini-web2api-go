@@ -29,8 +29,13 @@ type RuntimeConfig struct {
 	PerIPRPH        int    `json:"per_ip_rph"`
 	RetentionDays   int    `json:"retention_days"`
 	LogRequests     bool   `json:"log_requests"`
-	Impersonate     string `json:"impersonate"`
-	GeminiBL        string `json:"gemini_bl"`
+	// DebugHTTP keeps every upstream request (method, full URL, all headers, optional
+	// body preview) in memory; the admin "HTTP Dump" page shows/copies the latest 200.
+	// On by default; Cookie / Authorization are redacted by default. --debug-http also
+	// mirrors dumps to stderr. See debug_http.go.
+	DebugHTTP   bool   `json:"debug_http"`
+	Impersonate string `json:"impersonate"`
+	GeminiBL    string `json:"gemini_bl"`
 	// ProxyCooldownMin 是代理连续失败熔断后隔多久放回池子，单位分钟。
 	// 0 = 不恢复（熔断即永久除名，要手动重置）。默认按实测的封禁恢复时长取 120。
 	ProxyCooldownMin int `json:"proxy_cooldown_min"`
@@ -111,6 +116,7 @@ func initRuntimeConfig() {
 		PerIPRPH:        cfg.PerIPRPH,
 		RetentionDays:   cfg.RetentionDays,
 		LogRequests:     cfg.LogRequests,
+		DebugHTTP:       cfg.DebugHTTP,
 		Impersonate:     cfg.Impersonate,
 		GeminiBL:        cfg.GeminiBL,
 
