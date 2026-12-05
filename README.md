@@ -568,6 +568,16 @@ Cookie 池（按 URL、cookie 内容去重），之后一律从面板管理。�
 | `--proxy` | 启动时把这个代理导入代理池 |
 | `--impersonate` | TLS 指纹档位 |
 | `--version` | 打印版本退出（Docker healthcheck 用的就是它） |
+| `--debug-http` | 把每条发往上游的请求（方法、完整 URL、全部请求头、可选 body 预览）打到 stderr |
+| `--debug-http-file` | 把上述转储写到这个文件（追加，0600） |
+| `--debug-http-secrets` | 转储里显示 Cookie / Authorization 明文（默认打码） |
+| `--debug-http-body` | body 预览字节数，默认 1024，`0` = 只看头 |
+
+`--debug-http` 打印的是「交给传输层的那条请求」：应用层请求头加上 `Host` /
+`Content-Length`。传输层随后自己补的头（`Accept-Encoding`、`Connection`）不会出现 ——
+要逐字节抓线上流量，把代理池的某个槽指向 mitmproxy。Cookie 和 `Authorization` 默认
+打码，加 `--debug-http-secrets` 看明文。面板「设置 → 数据与日志」里的 **debug_http**
+开关能在运行时开关同一份转储；输出到进程 stderr（或 `--debug-http-file`），不进内存日志环。
 
 ## Cookie（可选）
 
@@ -950,4 +960,3 @@ MIT — 详见 [LICENSE](LICENSE)
 - [LINUX DO](https://linux.do) —— 本项目在该社区分享
 
 [![LinuxDo](https://img.shields.io/badge/%E7%A4%BE%E5%8C%BA-LinuxDo-blue?style=for-the-badge)](https://linux.do/)
-

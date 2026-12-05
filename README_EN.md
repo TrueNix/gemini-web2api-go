@@ -535,6 +535,17 @@ All flags:
 | `--proxy` | imports this proxy into the proxy pool at startup |
 | `--impersonate` | TLS fingerprint profile |
 | `--version` | print version and exit (this is what the Docker healthcheck runs) |
+| `--debug-http` | dump every upstream request (method, full URL, all headers, optional body preview) to stderr |
+| `--debug-http-file` | write those dumps to this file instead (append, 0600) |
+| `--debug-http-secrets` | include Cookie / Authorization values in dumps (redacted by default) |
+| `--debug-http-body` | bytes of request body to preview, default 1024, `0` = headers only |
+
+`--debug-http` prints the request as it enters the transport: the application headers plus
+`Host` / `Content-Length`. Headers the transport adds later (`Accept-Encoding`, `Connection`)
+don't appear — for byte-exact traffic capture, point a proxy slot at mitmproxy. Cookie and
+`Authorization` values are redacted unless `--debug-http-secrets` is passed. The panel's
+**debug_http** toggle (Settings → data & logs) turns the same dump on and off at runtime;
+dumps go to the process stderr (or `--debug-http-file`), not the in-memory log ring.
 
 ## Cookie (optional)
 
@@ -882,4 +893,3 @@ MIT — see [LICENSE](LICENSE)
 - [LINUX DO](https://linux.do) — the community where this project is shared
 
 [![LinuxDo](https://img.shields.io/badge/%E7%A4%BE%E5%8C%BA-LinuxDo-blue?style=for-the-badge)](https://linux.do/)
-

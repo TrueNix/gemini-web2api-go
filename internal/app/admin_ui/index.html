@@ -1115,6 +1115,8 @@ const RT_GROUPS = [
       { k: 'retention_days', label: '明细保留（天）', type: 'int', min: 1, max: 3650,
         hint: '过期只删明细，聚合数据永久保留' },
       { k: 'log_requests', label: '打印请求日志', type: 'bool' },
+      { k: 'debug_http', label: '调试：转储上游请求', type: 'bool',
+        hint: '开：把每条发往 Google 的请求（方法、完整 URL、全部请求头、可选 body 预览）打到进程 stderr，docker 部署看 docker logs。排查 TLS 指纹/header 对不上、cookie 没带上、代理改写请求时用。默认对 Cookie、Authorization 打码，要明文得用 --debug-http-secrets 启动；量很大，排完记得关' },
     ],
   },
 ];

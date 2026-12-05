@@ -6,6 +6,7 @@
   "admin_token": "",
   "impersonate": "chrome_146",
   "default_model": "gemini-3.6-flash",
+  "debug_http": false,
   "retry_attempts": 3,
   "retry_delay_sec": 2,
   "request_timeout_sec": 180,

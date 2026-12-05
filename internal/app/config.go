@@ -16,13 +16,16 @@ type Config struct {
 	GeminiBL       string `json:"gemini_bl"`
 	DefaultModel   string `json:"default_model"`
 	LogRequests    bool   `json:"log_requests"`
-	CookieFile     string `json:"cookie_file"`
-	Proxy          string `json:"proxy"` // 只用于启动时播种代理池，见 seedProxiesFromConfig
-	Impersonate    string `json:"impersonate"`
-	DBPath         string `json:"db_path"`
-	AdminToken     string `json:"admin_token"`
-	AdminEnabled   bool   `json:"admin_enabled"`
-	RetentionDays  int    `json:"retention_days"`
+	// DebugHTTP 把每条发往上游的请求（方法、URL、全部请求头、可选 body 预览）转储出来。
+	// 这是调试开关，默认关；面板里可随时开关，见 debug_http.go 与 --debug-http。
+	DebugHTTP     bool   `json:"debug_http"`
+	CookieFile    string `json:"cookie_file"`
+	Proxy         string `json:"proxy"` // 只用于启动时播种代理池，见 seedProxiesFromConfig
+	Impersonate   string `json:"impersonate"`
+	DBPath        string `json:"db_path"`
+	AdminToken    string `json:"admin_token"`
+	AdminEnabled  bool   `json:"admin_enabled"`
+	RetentionDays int    `json:"retention_days"`
 
 	// Per-IP rate limit (一个 slot = 直连/或一个代理),0 表示不限。
 	// 默认值取实测区间 80-180 的下沿，详见 ratelimit.go 的说明。
@@ -95,6 +98,7 @@ func defaultConfig() Config {
 		GeminiBL:       "boq_gemini-web-uiserver_20261007.01_p0",
 		DefaultModel:   "gemini-3.6-flash",
 		LogRequests:    true,
+		DebugHTTP:      false,
 		CookieFile:     "",
 		Proxy:          "",
 		Impersonate:    "chrome_146",
