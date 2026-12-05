@@ -203,6 +203,56 @@ real Chrome would add `"Google Chrome"`.
 - The tool's `web_channel` body is JSON; Chrome's is protobuf. Google accepts both, but
   they are not the same protocol use.
 
+## 5.1 Payload parameters the tool changes
+
+Chrome's processSession body is a protobuf message whose field N corresponds to the tool's
+legacy `inner[N-1]` slot (the tool's own code and comments use this mapping). Decoding
+Chrome's ofs=0 body and comparing it with the tool's ofs=0 JSON gives concrete
+parameter-level differences — not just encoding:
+
+| slot | Chrome 158 (anonymous) | Tool | Confidence / meaning |
+|---|---|---|---|
+| 1 | `["en-US"]` | `["en"]` | **certain** — locale is hardcoded; the URL uses `hl=en` too |
+| 3 | 1,592-byte opaque token | `null` | **certain** — the tool's own comment calls inner[3]/[4] the BotGuard slots |
+| 4 | `a6da6657…b0a93` (32 hex) | `null` | **certain** — paired with slot 3 |
+| 30 | 6 opaque bytes `04 1b 1c 10 13 0c` | `[4]` | observed; may be model/UI-dependent |
+| 41 | `[2]` | `[1]` | observed; tool comment says "browser is always [1]", current Chrome sends 2 |
+| 49 | `0` | `40` on paid modes | **certain** — deliberate no-hang workaround; browser never sends it |
+| 80 | absent (`0`) | `1` for normal | observed; may be model/tier-dependent |
+| 98 | `1` | `0` (null) | observed; may be model-dependent |
+
+The BotGuard gap is the most important one. The browser's request contains a ~1.6 KB
+attestation token and a 32-hex companion value in slots 3/4; the tool sends `null` in both.
+The tool's source comments confirm it leaves those slots empty and works around the
+resulting hangs by setting `inner[49]=40` on paid modes — at the cost of losing the
+"High" thinking tier (`applyMode8Slots`, and the comment in `gemini.go`). That is a
+parameter the browser never sends, introduced specifically to make the request succeed
+without BotGuard.
+
+Other URL/parameter differences:
+
+| | Chrome | Tool |
+|---|---|---|
+| locale | `hl=en-US`, body `en-US` | `hl=en`, body `en` |
+| `f.sid` | present on `/batchexecute` URLs | **never sent** |
+| `source-path` | `/app` on batchexecute URLs | omitted on legacy StreamGenerate |
+| `_reqid` | page counter (`35124`, `135124`, `235124`, …) | `time.Now().Unix() % 1000000` |
+| `bl` | current page value | pinned default until the async auto-refresh lands (first request after boot can be stale) |
+| processSession content type | protobuf, no `X-WebChannel-Content-Type` | JSON + `X-WebChannel-Content-Type: application/json+protobuf` |
+| processSession model hint | inside the protobuf body | extra `x-goog-ext-525001261-bin` in `$httpHeaders` |
+| `X-Server-Token` | present | absent |
+
+Separately, the tool's **legacy** payload is 99 slots; its own comment says browser legacy
+captures used 97–98. That does not apply to processSession, where Chrome's body also
+reaches field 99.
+
+Some slot differences (30/41/80/98) could be model- or UI-state-dependent because the
+browser was in Auto mode while the tool requested Flash-Lite; the locale, BotGuard,
+99-slot padding and `inner[49]` differences are independent of model choice. Evidence:
+[`docs/fingerprint/browser_processsession_slots.txt`](fingerprint/browser_processsession_slots.txt),
+[`docs/fingerprint/tool_processsession_ofs0.json`](fingerprint/tool_processsession_ofs0.json),
+[`docs/fingerprint/tool_legacy_inner.json`](fingerprint/tool_legacy_inner.json).
+
 ## 6. Request sequence
 
 Chrome loaded the document, JS bundles, fonts, ads/telemetry (34 POSTs in this run),
