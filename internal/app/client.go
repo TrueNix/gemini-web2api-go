@@ -84,8 +84,8 @@ func getTLSClient() tls_client.HttpClient {
 		fmt.Fprintf(os.Stderr, "[client] tls-client init failed: %v\n", err)
 		os.Exit(1)
 	}
-	// 缓存里放包装后的客户端：缓存命中的路径直接返回缓存值，放原始客户端会绕过
-	// debugTLSClient，转储只在第一次建客户端时生效（实测过这个坑）。
+	// Cache the wrapped client: cache hits return the cached value, so storing the raw
+	// client would bypass debugTLSClient after the first request (seen in a live run).
 	wrapped := &debugTLSClient{HttpClient: client}
 	clientCache[key] = wrapped
 	return wrapped

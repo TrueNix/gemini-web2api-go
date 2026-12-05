@@ -29,9 +29,10 @@ type RuntimeConfig struct {
 	PerIPRPH        int    `json:"per_ip_rph"`
 	RetentionDays   int    `json:"retention_days"`
 	LogRequests     bool   `json:"log_requests"`
-	// DebugHTTP 把每条发往上游的请求（方法、完整 URL、全部请求头、可选 body 预览）
-	// 留在内存，面板「HTTP 抓包」页可查看 / 复制最近 200 条。默认开；Cookie /
-	// Authorization 默认打码。--debug-http 额外抄到 stderr。见 debug_http.go。
+	// DebugHTTP keeps every upstream request (method, full URL, all headers, optional
+	// body preview) in memory; the admin "HTTP Dump" page shows/copies the latest 200.
+	// On by default; Cookie / Authorization are redacted by default. --debug-http also
+	// mirrors dumps to stderr. See debug_http.go.
 	DebugHTTP   bool   `json:"debug_http"`
 	Impersonate string `json:"impersonate"`
 	GeminiBL    string `json:"gemini_bl"`

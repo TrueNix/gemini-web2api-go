@@ -6,14 +6,14 @@ import (
 	"strings"
 )
 
-// handleAdminHTTPDump 把内存里的上游请求转储暴露给面板。
+// handleAdminHTTPDump exposes the in-memory upstream request dumps to the panel.
 //
-//	GET /admin/api/httpdump?limit=100          列表（不带完整文本，轻）
-//	GET /admin/api/httpdump?id=42              单条详情（带 text，供查看 / 复制）
-//	GET /admin/api/httpdump?format=text&limit=50  纯文本拼接（复制全部）
-//	DELETE /admin/api/httpdump                 清空内存缓冲
+//	GET /admin/api/httpdump?limit=100              list (no full text, lightweight)
+//	GET /admin/api/httpdump?id=42                  one detail record (with text, for view/copy)
+//	GET /admin/api/httpdump?format=text&limit=50   plain-text concatenation (copy all)
+//	DELETE /admin/api/httpdump                     clear the in-memory buffer
 //
-// 凭证默认已在捕获时打码；--debug-http-secrets 才会保留明文。
+// Credentials are redacted at capture time by default; --debug-http-secrets keeps them clear.
 func handleAdminHTTPDump(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:

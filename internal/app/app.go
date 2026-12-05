@@ -88,8 +88,8 @@ func Run() {
 	getDB()
 	initRuntimeConfig() // 面板改过的运行时配置盖在启动配置之上
 	if *debugHTTP {
-		// 命令行是这次运行的显式意图：即使面板以前把 debug_http 存成了 false，
-		// 这次也要开（面板之后仍可随时关掉）。
+		// The command line is this run's explicit intent: even if the panel previously
+		// stored debug_http=false, turn it on now (the panel can still disable it later).
 		rtMu.Lock()
 		rtVal.DebugHTTP = true
 		rtMu.Unlock()

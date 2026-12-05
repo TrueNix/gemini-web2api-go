@@ -15,7 +15,7 @@ import (
 	tls_client "github.com/bogdanfinn/tls-client"
 )
 
-// withDebugGlobals 临时改调试开关并保证测试结束后复原。
+// withDebugGlobals temporarily changes the debug switches and restores them after the test.
 func withDebugGlobals(t *testing.T, enabled, secrets bool, bodyLimit int, w io.Writer) *bytes.Buffer {
 	t.Helper()
 	buf := &bytes.Buffer{}
@@ -106,7 +106,7 @@ func TestDumpHTTPRequestRedactsAndKeepsAllHeadersAndBody(t *testing.T) {
 		}
 	}
 
-	// 预览读完必须把 body 拼回去，否则后续发送出去的就是空请求体。
+	// The preview must be spliced back into the body, otherwise the transport sends an empty body.
 	got, err := io.ReadAll(req.Body)
 	if err != nil {
 		t.Fatalf("body after dump: %v", err)
@@ -167,7 +167,7 @@ func TestDumpHTTPRequestHeadersOnlyWhenBodyLimitZero(t *testing.T) {
 	}
 }
 
-// roundTripFunc 让测试不用起真实服务器就能验证包装层的透传。
+// roundTripFunc lets tests verify pass-through without starting a real server.
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
@@ -342,7 +342,7 @@ func TestAdminHTTPDumpAPI(t *testing.T) {
 	c := captureHTTPRequest(req, "proxy")
 	recordCapturedRequest(c)
 
-	// 列表：带元数据，不带完整文本
+	// List: metadata only, no full text.
 	rr := httptest.NewRecorder()
 	handleAdminHTTPDump(rr, httptest.NewRequest("GET", "/admin/api/httpdump?limit=10", nil))
 	if rr.Code != 200 {
@@ -361,7 +361,7 @@ func TestAdminHTTPDumpAPI(t *testing.T) {
 		t.Fatalf("list = %+v", list)
 	}
 
-	// 详情：带完整文本
+	// Detail: includes the full text.
 	rr = httptest.NewRecorder()
 	handleAdminHTTPDump(rr, httptest.NewRequest("GET",
 		fmt.Sprintf("/admin/api/httpdump?id=%d", c.ID), nil))
@@ -376,7 +376,7 @@ func TestAdminHTTPDumpAPI(t *testing.T) {
 		t.Fatalf("detail = %+v", detail)
 	}
 
-	// 纯文本：复制全部用
+	// Plain text: used by copy-all.
 	rr = httptest.NewRecorder()
 	handleAdminHTTPDump(rr, httptest.NewRequest("GET", "/admin/api/httpdump?format=text&limit=10", nil))
 	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "GET https://example.test/a") {
@@ -386,14 +386,14 @@ func TestAdminHTTPDumpAPI(t *testing.T) {
 		t.Errorf("content-type = %q", ct)
 	}
 
-	// 清空
+	// Clear.
 	rr = httptest.NewRecorder()
 	handleAdminHTTPDump(rr, httptest.NewRequest("DELETE", "/admin/api/httpdump", nil))
 	if rr.Code != 200 || debugHTTPRing.Len() != 0 {
 		t.Fatalf("clear status=%d len=%d", rr.Code, debugHTTPRing.Len())
 	}
 
-	// 未知 id
+	// Unknown id.
 	rr = httptest.NewRecorder()
 	handleAdminHTTPDump(rr, httptest.NewRequest("GET", "/admin/api/httpdump?id=999999", nil))
 	if rr.Code != 404 {
@@ -401,7 +401,7 @@ func TestAdminHTTPDumpAPI(t *testing.T) {
 	}
 }
 
-// stubTLSClient 只实现 Do；其余方法由内嵌的 nil 接口占位，不会被调用。
+// stubTLSClient only implements Do; the embedded nil interface provides the rest and is never called.
 type stubTLSClient struct {
 	tls_client.HttpClient
 	seenBody string
@@ -489,12 +489,13 @@ func TestDebugDisabledStillForwards(t *testing.T) {
 	}
 }
 
-// 缓存里必须放包装后的客户端：放原始客户端时，只有第一次建连带转储，之后缓存命中
-// 直接返回裸客户端 —— 实测踩过，第一次请求有 dump、后面的全没有。
+// The cache must hold the wrapped client. Storing the raw client means only the first
+// request (which builds the client) gets a dump; later cache hits return the bare client.
+// This was caught in a live run: one dump, then nothing.
 func TestGetTLSClientCacheKeepsDumpWrapper(t *testing.T) {
 	rtMu.Lock()
 	prev := rtVal
-	rtVal.RequestTimeout = 7 // 独立 key，避免影响别的测试
+	rtVal.RequestTimeout = 7 // separate cache key so other tests are unaffected
 	rtMu.Unlock()
 	t.Cleanup(func() {
 		rtMu.Lock()

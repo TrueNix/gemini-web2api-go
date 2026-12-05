@@ -16,16 +16,18 @@ type Config struct {
 	GeminiBL       string `json:"gemini_bl"`
 	DefaultModel   string `json:"default_model"`
 	LogRequests    bool   `json:"log_requests"`
-	// DebugHTTP 把每条发往上游的请求（方法、URL、全部请求头、可选 body 预览）留在内存
-	// 供面板「HTTP 抓包」页查看。默认开；--debug-http 额外抄到 stderr。见 debug_http.go。
-	DebugHTTP     bool   `json:"debug_http"`
-	CookieFile    string `json:"cookie_file"`
-	Proxy         string `json:"proxy"` // 只用于启动时播种代理池，见 seedProxiesFromConfig
-	Impersonate   string `json:"impersonate"`
-	DBPath        string `json:"db_path"`
-	AdminToken    string `json:"admin_token"`
-	AdminEnabled  bool   `json:"admin_enabled"`
-	RetentionDays int    `json:"retention_days"`
+	CookieFile     string `json:"cookie_file"`
+	Proxy          string `json:"proxy"` // 只用于启动时播种代理池，见 seedProxiesFromConfig
+	Impersonate    string `json:"impersonate"`
+	DBPath         string `json:"db_path"`
+	AdminToken     string `json:"admin_token"`
+	AdminEnabled   bool   `json:"admin_enabled"`
+	RetentionDays  int    `json:"retention_days"`
+
+	// DebugHTTP keeps every upstream request (method, URL, all headers, optional body
+	// preview) in memory for the admin "HTTP Dump" page. On by default; --debug-http
+	// also mirrors dumps to stderr. See debug_http.go.
+	DebugHTTP bool `json:"debug_http"`
 
 	// Per-IP rate limit (一个 slot = 直连/或一个代理),0 表示不限。
 	// 默认值取实测区间 80-180 的下沿，详见 ratelimit.go 的说明。

@@ -541,15 +541,41 @@ All flags:
 | `--debug-http-secrets` | include Cookie / Authorization values in dumps (redacted by default) |
 | `--debug-http-body` | bytes of request body to preview, default 1024, `0` = headers only |
 
-Captured requests are kept in memory (latest 200, cleared on restart) and shown on the panel's
-**HTTP dump** page, where each one can be viewed and copied as raw text. Capture is on by
-default; turn it off with the **debug_http** toggle under Settings → data & logs.
-`--debug-http` additionally echoes every captured request to stderr (or `--debug-http-file`).
+## Debugging upstream requests
 
-The dump is the request as it enters the transport: the application headers plus
+**What changed**
+
+- Every request sent to Google is captured by default, at the point where it enters the
+  transport — method, full URL, all headers, and an optional body preview.
+- The latest 200 captures stay in memory (cleared on restart) and are exposed in the admin
+  panel under **HTTP dump** (sidebar), with view, per-request copy, copy-all and clear.
+- New API: `GET /admin/api/httpdump` (list), `?id=N` (detail), `?format=text` (copy-all),
+  `DELETE` (clear).
+- New flags: `--debug-http`, `--debug-http-file`, `--debug-http-secrets`,
+  `--debug-http-body`.
+- The **debug_http** toggle in Settings (and on the HTTP dump page) turns capture on/off at
+  runtime, no restart. Cookie / Authorization values are redacted by default.
+
+**How to use**
+
+1. **Panel:** open `/admin`, go to **HTTP dump**, click **View / Copy** on a row to see the
+   raw request and copy it. **Copy all** copies the current buffer, **Clear buffer** empties
+   it. Uncheck **Capture** to stop capturing.
+2. **CLI:** capture is on by default. Add `--debug-http` to also echo each capture to stderr
+   (useful with `docker logs`), or `--debug-http-file /path/dump.log` to append to a file.
+   `--debug-http-secrets` reveals Cookie / Authorization values; `--debug-http-body N` sets
+   the body preview size (`0` = headers only).
+3. **API:**
+
+   ```bash
+   curl -H "Authorization: Bearer <admin-token>" \
+        "http://localhost:8083/admin/api/httpdump?limit=50"
+   ```
+
+The dump is the request as it enters the transport: application headers plus
 `Host` / `Content-Length`. Headers the transport adds later (`Accept-Encoding`, `Connection`)
-don't appear — for byte-exact traffic capture, point a proxy slot at mitmproxy. Cookie and
-`Authorization` values are redacted unless `--debug-http-secrets` is passed.
+don't appear — for byte-exact traffic capture, point a proxy slot at mitmproxy. Full details:
+[`docs/DEBUG_HTTP.md`](docs/DEBUG_HTTP.md).
 
 ## Cookie (optional)
 
