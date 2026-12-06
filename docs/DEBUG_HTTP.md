@@ -10,7 +10,7 @@ or unexpected model/tier decisions.
 | Area | Change |
 |---|---|
 | Capture | Both transports are wrapped: stdlib `http.RoundTripper` for proxied requests and `tls_client.HttpClient.Do` for direct requests. |
-| Storage | The latest **200** captures are kept in memory (cleared on restart). Each entry stores method, URL, host, transport, exit IP, headers, body and the full raw text. |
+| Storage | The latest **200** captures are persisted in the `http_dumps` DB table and loaded on startup, so the page survives restarts. Each entry stores method, URL, host, transport, exit IP, headers, body and the full raw text. **Clear buffer** deletes the rows. |
 | Admin page | New **HTTP Dump** page: list, detail modal with Raw / URL-decoded views, per-request copy, copy-all, clear buffer, auto-refresh, and a capture on/off toggle. |
 | API | `GET /admin/api/httpdump` (list), `?id=N` (detail), `?format=text&limit=N` (copy-all), `DELETE` (clear). |
 | CLI | `--debug-http`, `--debug-http-file`, `--debug-http-secrets`, `--debug-http-body`. |
@@ -104,7 +104,8 @@ spreadsheet-formula-safe; the HTML report escapes the raw request and embeds it 
 `source_ip` / `egress_ip` metadata without altering the request itself.
 
 The list response contains `items`, `total`, `capacity` and `capture` (whether capture is
-currently on). Individual items include `id`, `ts`, `time`, `transport` (`direct`/`proxy`),
+currently on). The list response has `persisted` (whether the DB table loaded). Individual
+items include `id`, `ts`, `time`, `transport` (`direct`/`proxy`),
 `method`, `url`, `host`, `transport`, `source_ip`, `egress_ip`, `body_total`, `body_shown`,
 `redacted`, and — for detail requests — `text`.
 
@@ -153,7 +154,9 @@ This is a display-only transform; the stored dump and the API responses stay raw
 
 ## Security and privacy
 
-- Dumps are **memory-only** by default; they are never written to the database.
+- Dumps are **persisted in the database** (`http_dumps`) so they survive restarts. The
+  table has the same sensitivity as the requests table: it can contain cookies, headers and
+  prompt text. Protect the DB and use **Clear buffer** when done.
 - Cookie and authorization values are masked unless `--debug-http-secrets` is passed.
   Prefer the masked mode when sharing logs; use the console flag only locally.
 - The admin API is protected by the same auth as the rest of `/admin/api/*`. Do not expose
@@ -162,7 +165,8 @@ This is a display-only transform; the stored dump and the API responses stay raw
 
 ## Limits
 
-- 200 entries, newest first; older captures roll out.
+- 200 entries, newest first; older captures roll out of both memory and the DB.
+- Persistence follows `--db`; restarting with a different DB starts with an empty dump.
 - Body is stored up to `--debug-http-body` (default **262144** bytes = 256 KiB); larger
   bodies are truncated and `body_shown` is smaller than `body_total`. Raise the limit if
   your prompts are bigger. At the maximum, the ring can use roughly 52 MB.

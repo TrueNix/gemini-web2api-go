@@ -111,6 +111,7 @@ func Run() {
 
 	// boot DB and load proxy pool
 	getDB()
+	initHTTPDumpPersistence()
 	initRuntimeConfig() // runtime config edited in the panel overrides the startup config
 	initCustomCA()
 	if *debugHTTP {

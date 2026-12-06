@@ -2195,7 +2195,7 @@ async function loadHTTPDumps(background = false) {
           <input type="checkbox" id="hdCapture" ${data.capture ? 'checked' : ''} onchange="setHTTPCapture(this.checked)"> Capture
         </label>
         ${data.capture ? '<span class="badge ok">Capturing</span>' : '<span class="badge fail">Off</span>'}
-        Latest ${data.total}/${data.capacity} requests · memory only, cleared on restart
+        Latest ${data.total}/${data.capacity} requests · ${data.persisted ? 'persisted in DB (survives restart)' : 'memory only, cleared on restart'}
         ${redacted ? ' · <span class="badge warn">Cookie / Authorization redacted</span>' : ''}</span>
       <span class="muted">Open a row to view and copy the raw request</span>`;
   }
@@ -2331,7 +2331,7 @@ async function copyAllHTTPDumps() {
 async function clearHTTPDumps() {
   const ok = await modalConfirm({
     title: 'Clear HTTP dump buffer',
-    desc: 'This only clears the recent requests kept in memory; the service and request history are unaffected.',
+    desc: 'This clears the persisted HTTP dump buffer; the service and request history are unaffected.',
     confirmText: 'Clear',
     danger: true,
   });

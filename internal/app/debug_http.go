@@ -169,6 +169,7 @@ func debugHTTPActive() bool {
 // stderr / the file when console output is enabled.
 func recordCapturedRequest(c CapturedRequest) {
 	debugHTTPRing.Add(c)
+	persistHTTPDump(c)
 	if debugHTTPConsole.Load() {
 		writeDebugDump(c.Text)
 	}

@@ -2,6 +2,16 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 4.42.0
+
+### Added
+
+- **HTTP Dump survives restarts.** Captures are persisted in the new `http_dumps` DB
+  table, loaded into the ring on startup, and capped at the same 200 entries. IDs continue
+  across restarts; **Clear buffer** deletes the persisted rows. The API list response now
+  reports `persisted`. Restarting with a different `--db` starts with an empty dump, and the
+  table carries the same sensitivity as the requests table (cookies/prompt text).
+
 ## 4.41.0
 
 ### Changed

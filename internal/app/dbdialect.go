@@ -181,6 +181,7 @@ var (
 	reInteger     = regexp.MustCompile(`\bINTEGER\b`)
 	reTextDefault = regexp.MustCompile(`TEXT NOT NULL DEFAULT ('[^']*')`)
 	reModelText   = regexp.MustCompile(`model\s+TEXT NOT NULL`) // model is part of a composite primary key/index; in mysql TEXT cannot be a key
+	reLongBody    = regexp.MustCompile(`body_text\s+TEXT`)      // mysql TEXT caps at 64 KiB; dumps can hold 256 KiB
 	reIdxIfExists = regexp.MustCompile(`(?i)CREATE INDEX IF NOT EXISTS`)
 )
 
@@ -195,6 +196,7 @@ func schemaStatements(d dbDialect) []string {
 		s = strings.ReplaceAll(s, "TEXT PRIMARY KEY", "VARCHAR(255) PRIMARY KEY")
 		s = reModelText.ReplaceAllString(s, "model VARCHAR(255) NOT NULL")
 		s = reTextDefault.ReplaceAllString(s, "VARCHAR(512) NOT NULL DEFAULT $1")
+		s = reLongBody.ReplaceAllString(s, "body_text LONGTEXT")
 		s = reInteger.ReplaceAllString(s, "BIGINT")
 		s = reIdxIfExists.ReplaceAllString(s, "CREATE INDEX") // mysql does not support CREATE INDEX IF NOT EXISTS
 	case dialectPostgres:

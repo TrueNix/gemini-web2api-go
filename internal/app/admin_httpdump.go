@@ -61,14 +61,16 @@ func handleAdminHTTPDump(w http.ResponseWriter, r *http.Request) {
 		}
 
 		writeJSON(w, 200, map[string]interface{}{
-			"items":    debugHTTPRing.List(limit, false),
-			"total":    debugHTTPRing.Len(),
-			"capacity": debugHTTPRingCapacity,
-			"capture":  rtCfg().DebugHTTP,
+			"items":     debugHTTPRing.List(limit, false),
+			"total":     debugHTTPRing.Len(),
+			"capacity":  debugHTTPRingCapacity,
+			"capture":   rtCfg().DebugHTTP,
+			"persisted": httpDumpPersist.Load(),
 		})
 
 	case http.MethodDelete:
 		debugHTTPRing.Clear()
+		clearPersistedHTTPDumps()
 		writeJSON(w, 200, map[string]interface{}{"ok": true})
 
 	default:

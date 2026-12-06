@@ -65,6 +65,25 @@ CREATE INDEX IF NOT EXISTS idx_requests_ts ON requests(ts);
 CREATE INDEX IF NOT EXISTS idx_requests_proxy ON requests(proxy_id);
 CREATE INDEX IF NOT EXISTS idx_requests_model ON requests(model);
 
+-- Persisted HTTP Dump ring (latest debugHTTPRingCapacity captures). Text can
+-- contain cookies/prompts: this is the same sensitivity as the requests table.
+CREATE TABLE IF NOT EXISTS http_dumps (
+    id            INTEGER PRIMARY KEY,
+    ts            INTEGER NOT NULL,
+    captured_at   TEXT,
+    transport     TEXT,
+    method        TEXT,
+    url           TEXT,
+    host          TEXT,
+    body_total    INTEGER,
+    body_shown    INTEGER,
+    redacted      INTEGER,
+    source_ip     TEXT,
+    egress_ip     TEXT,
+    body_text     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_http_dumps_ts ON http_dumps(ts);
+
 -- Hourly aggregate (kept forever; detail rows expire after retention_days)
 CREATE TABLE IF NOT EXISTS stats_hourly (
     bucket          INTEGER NOT NULL,    -- unix ts of hour start
