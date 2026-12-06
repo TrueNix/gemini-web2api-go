@@ -61,6 +61,7 @@ type CapturedRequest struct {
 	Redacted  bool   `json:"redacted"`
 	SourceIP  string `json:"source_ip,omitempty"`
 	EgressIP  string `json:"egress_ip,omitempty"`
+	TraceID   string `json:"trace_id,omitempty"` // joins to requests.trace_id
 	Text      string `json:"text,omitempty"`
 }
 
@@ -169,7 +170,8 @@ func debugHTTPActive() bool {
 // stderr / the file when console output is enabled.
 func recordCapturedRequest(c CapturedRequest) {
 	debugHTTPRing.Add(c)
-	persistHTTPDump(c)
+	persistHTTPDump(c)      // panel ring cache (http_dumps, newest 200)
+	go insertHTTPDumpLog(c) // full research history (http_dump_log), off the request path
 	if debugHTTPConsole.Load() {
 		writeDebugDump(c.Text)
 	}
@@ -191,6 +193,7 @@ func (t *debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	c := captureHTTPRequest(req, "proxy", sourceIP)
 	c.EgressIP = egressDisplay(t.proxyURL)
+	c.TraceID = traceFromContext(req.Context())
 	recordCapturedRequest(c)
 	return t.base.RoundTrip(req)
 }
@@ -211,6 +214,7 @@ func (c *debugTLSClient) Do(req *fhttp.Request) (*fhttp.Response, error) {
 	}
 	cr := captureFHTTPRequest(req, "direct", sourceIP)
 	cr.EgressIP = egressDisplay("")
+	cr.TraceID = traceFromContext(req.Context())
 	recordCapturedRequest(cr)
 	return c.HttpClient.Do(req)
 }

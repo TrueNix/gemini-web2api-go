@@ -14,6 +14,7 @@ type ClientInfo struct {
 	Port      int // peer port; 0 when IP came from a forwarding header
 	UserAgent string
 	Headers   string // JSON object of allowlisted request headers
+	TraceID   string // request trace id (set even when log_client is off)
 }
 
 // Credentials (Authorization, x-api-key, x-goog-api-key, Cookie) are never on this list.
@@ -54,12 +55,18 @@ func clientHeaderAllowed(name string) bool {
 }
 
 func captureClient(r *http.Request) *ClientInfo {
-	if r == nil || !rtCfg().LogClient {
+	if r == nil {
+		return nil
+	}
+	if !rtCfg().LogClient {
+		if t := traceFromContext(r.Context()); t != "" {
+			return &ClientInfo{TraceID: t} // no caller data, only the join key
+		}
 		return nil
 	}
 	peer, port := splitPeer(r.RemoteAddr)
 	ip, forwarded := resolveClientIP(r, peer, cfg.TrustProxy)
-	ci := &ClientInfo{IP: ip, UserAgent: clipValue(r.UserAgent())}
+	ci := &ClientInfo{IP: ip, UserAgent: clipValue(r.UserAgent()), TraceID: traceFromContext(r.Context())}
 	if !forwarded {
 		ci.Port = port
 	}

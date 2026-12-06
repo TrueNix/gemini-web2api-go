@@ -120,6 +120,8 @@ type ModelConfig struct {
 	// SourceIP is filled per API call with the originating client address. It is
 	// an internal display/debug value (HTTP Dump) and is never sent upstream.
 	SourceIP string
+	// TraceID is the inbound request's trace id (see trace.go); internal, never sent upstream.
+	TraceID string
 	// AnonMode >0 时，匿名请求（没带 cookie）发这个 mode 而不是 Mode。匿名和登录态下同一个 mode
 	// 拿到的模型不一样（2026-11-30 实测）：匿名 mode 1 = 3.5 Flash-Lite；匿名 mode 6 = 网页的 Auto，
 	// 按问题自己挑（"hi there" 6/6 回 4 Hydrogen，"Remember the code word … Reply only OK" 6/6 回 3.5 Flash-Lite）。
@@ -1029,7 +1031,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 		Inner: wcInnerWithoutPrompt(inner), Prompt: prompt,
 		HexID: mc.HexID, Mode: mode, Think: mc.thinkWire(),
 		Cookie: cookieStr, SAPISID: sapisid, AuthUser: authUser,
-		SourceIP: mc.SourceIP,
+		SourceIP: mc.SourceIP, TraceID: mc.TraceID,
 	}
 	for attempt := 0; attempt < rtCfg().RetryAttempts; attempt++ {
 		var statusCode int
@@ -1041,7 +1043,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			wcReq.Cookie = cookieStr
 			statusCode, raw, ttfb, setCookie, err = doWebChannelRequest(wcReq, proxyURL, lineCB)
 		} else {
-			statusCode, raw, ttfb, setCookie, err = doGeminiRequest(endpoint, body, geminiHeaders, proxyURL, mc.SourceIP, lineCB)
+			statusCode, raw, ttfb, setCookie, err = doGeminiRequest(endpoint, body, geminiHeaders, proxyURL, mc.SourceIP, mc.TraceID, lineCB)
 		}
 		if len(setCookie) > 0 && cookieID > 0 {
 			if merged := mergeSetCookie(cookieStr, setCookie); merged != cookieStr {
@@ -1325,11 +1327,11 @@ func setAuthUserHeaders(h map[string]string, authuser int) {
 // sends them back. A client that keeps sending the old values is judged to be a stale session, and
 // in testing the account dies in an hour or two -- so these must be accepted and written back to
 // the account.
-func doGeminiRequest(endpoint, body string, headers map[string]string, proxyURL, sourceIP string,
+func doGeminiRequest(endpoint, body string, headers map[string]string, proxyURL, sourceIP, traceID string,
 	onLine func(string) error) (int, []byte, int64, []string, error) {
 	sendAt := time.Now()
 	idle := time.Duration(rtCfg().StreamIdleTimeoutSec) * time.Second
-	ctx := withSourceIP(context.Background(), sourceIP)
+	ctx := withTrace(withSourceIP(context.Background(), sourceIP), traceID)
 	if proxyURL != "" {
 		// Use stdlib's http.ProxyURL, known to work over socks5/socks5h.
 		req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(body))

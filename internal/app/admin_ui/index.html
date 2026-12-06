@@ -6,6 +6,18 @@
 <title>gemini-web2api Admin Panel</title>
 <!-- Chart.js is embedded in the binary, not loaded from a CDN: the panel must open on intranet/offline deployments too -->
 <script src="chart.umd.min.js"></script>
+<script>
+  // Theme: saved choice ('light' | 'dark') wins, otherwise follow the OS. Runs before
+  // first paint so a dark-mode user never sees a white flash.
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('theme'); } catch (e) {}
+    if (t !== 'light' && t !== 'dark') {
+      t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
 <style>
   /* ── Gemini design language (light) ────────────────────────────────────────────
      Following gemini.google.com itself: the page is a blue-tinted white (#F8FAFD), cards are pure white **with no border**,
@@ -49,6 +61,48 @@
     --mono: "Roboto Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
     --shadow: 0 1px 2px rgba(60,64,67,.06), 0 1px 3px 1px rgba(60,64,67,.05);
   }
+
+  /* ── Dark theme ── same tokens, Gemini's dark surfaces (#131314 page, #1E1F20 cards). */
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #131314;
+    --card: #1E1F20;
+    --surface-hi: #282A2C;
+    --surface-press: #333537;
+    --outline: #444746;
+    --outline-soft: #2F3133;
+    --nav-on: #004A77;
+    --nav-on-fg: #A8C7FA;
+    --text: #E3E3E3;
+    --text-2: #C4C7C5;
+    --muted: #9AA0A6;
+    --ok: #6DD58C;
+    --ok-bg: #0F3D1E;
+    --fail: #F2B8B5;
+    --fail-bg: #4A1A17;
+    --warn: #FFB95C;
+    --warn-bg: #3D2A0A;
+    --shadow: 0 1px 2px rgba(0,0,0,.45), 0 1px 3px 1px rgba(0,0,0,.3);
+    --chart-grid: #2F3133;
+  }
+  :root { --chart-grid: #EDF1F7; }
+  /* Light-only literals elsewhere in this sheet, re-pointed for dark. */
+  :root[data-theme="dark"] .ca-box { background: var(--surface-hi); }
+  :root[data-theme="dark"] .btn:hover { background: #0B5A8E; }
+  :root[data-theme="dark"] tbody tr:hover { background: var(--surface-hi); }
+  :root[data-theme="dark"] .src-badge.local { background: var(--surface-hi); color: var(--text-2); border-color: var(--outline); }
+  :root[data-theme="dark"] .src-badge.local i { background: var(--muted); }
+  :root[data-theme="dark"] .chat-bubble.error { border-color: rgba(242,184,181,.35); }
+  .theme-btn { padding: 5px 9px; font-size: 13px; line-height: 1; }
+  /* Resizable columns: a handle on each header's right edge (see initColResize). */
+  th { position: relative; overflow: hidden; text-overflow: ellipsis; }
+  .col-resizer { position: absolute; top: 0; right: 0; width: 8px; height: 100%;
+                 cursor: col-resize; user-select: none; touch-action: none; z-index: 1; }
+  .col-resizer::after { content: ""; position: absolute; top: 25%; right: 3px; width: 2px; height: 50%;
+                        border-radius: 1px; background: var(--outline); opacity: 0; transition: opacity .12s; }
+  th:hover .col-resizer::after { opacity: 1; }
+  .col-resizer:hover::after, .col-resizer.active::after { opacity: 1; background: var(--g-blue); }
+  body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none !important; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     font-family: var(--sans); background: var(--bg); color: var(--text);
@@ -409,11 +463,11 @@
   .chat-input textarea{flex:1;min-height:46px;max-height:160px;resize:vertical;padding:10px 12px;
                        border-radius:12px;border:1px solid var(--line);background:var(--surface-hi);
                        font-family:var(--sans);font-size:13.5px;color:var(--text)}
-  .chat-input textarea:focus{outline:none;border-color:var(--blue);background:#fff}
+  .chat-input textarea:focus{outline:none;border-color:var(--blue);background:var(--card)}
   .dump-tabs{display:inline-flex;gap:4px;background:var(--surface-hi);border-radius:999px;padding:3px}
   .dump-tabs button{all:unset;box-sizing:border-box;cursor:pointer;font-size:11.5px;padding:4px 12px;
                     border-radius:999px;color:var(--muted)}
-  .dump-tabs button.active{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.12);font-weight:600}
+  .dump-tabs button.active{background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.12);font-weight:600}
   .ca-box{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fbfcfe}
   .ca-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
   .ca-status{font-size:12px;color:var(--muted);line-height:1.6;font-family:var(--mono)}
@@ -1016,6 +1070,9 @@ async function loadChart(range = '24h') {
   const ctx = document.getElementById('chartReq');
   if (!ctx) return;
   const g = ctx.getContext('2d');
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const cLine = css('--nav-on-fg'), cLat = css('--g-purple'), cTick = css('--muted');
+  const cBorder = css('--outline-soft'), cGrid = css('--chart-grid');
   const areaBlue = g.createLinearGradient(0, 0, 0, 260);
   areaBlue.addColorStop(0, 'rgba(66,133,244,.22)');
   areaBlue.addColorStop(1, 'rgba(66,133,244,0)');
@@ -1025,13 +1082,13 @@ async function loadChart(range = '24h') {
       labels,
       datasets: [
         { label: LANG === 'en' ? 'Requests' : 'Requests', data: reqs, yAxisID: 'y',
-          borderColor: '#0B57D0', backgroundColor: areaBlue, fill: true,
+          borderColor: cLine, backgroundColor: areaBlue, fill: true,
           tension: .35, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4,
-          pointBackgroundColor: '#0B57D0' },
+          pointBackgroundColor: cLine },
         { label: LANG === 'en' ? 'P50 Latency' : 'P50 Latency', data: p50, yAxisID: 'y1',
-          borderColor: '#9B72CB', backgroundColor: 'transparent',
+          borderColor: cLat, backgroundColor: 'transparent',
           tension: .35, borderWidth: 2, borderDash: [5, 4],
-          pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: '#9B72CB' },
+          pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: cLat },
       ],
     },
     options: {
@@ -1041,7 +1098,7 @@ async function loadChart(range = '24h') {
       plugins: {
         legend: {
           align: 'end',
-          labels: { color: '#5F6368', usePointStyle: true, pointStyle: 'circle',
+          labels: { color: cTick, usePointStyle: true, pointStyle: 'circle',
                     boxWidth: 8, boxHeight: 8, padding: 16,
                     font: { size: 12, family: 'inherit' } },
         },
@@ -1052,14 +1109,14 @@ async function loadChart(range = '24h') {
         },
       },
       scales: {
-        x: { ticks: { color: '#5F6368', maxRotation: 0, autoSkipPadding: 24,
+        x: { ticks: { color: cTick, maxRotation: 0, autoSkipPadding: 24,
                       font: { size: 11 } },
-             grid: { display: false }, border: { color: '#E8ECF1' } },
+             grid: { display: false }, border: { color: cBorder } },
         y: { type: 'linear', position: 'left', beginAtZero: true,
-             ticks: { color: '#5F6368', font: { size: 11 }, precision: 0, maxTicksLimit: 6 },
-             grid: { color: '#EDF1F7' }, border: { display: false } },
+             ticks: { color: cTick, font: { size: 11 }, precision: 0, maxTicksLimit: 6 },
+             grid: { color: cGrid }, border: { display: false } },
         y1: { type: 'linear', position: 'right', beginAtZero: true,
-              ticks: { color: '#5F6368', font: { size: 11 }, maxTicksLimit: 6,
+              ticks: { color: cTick, font: { size: 11 }, maxTicksLimit: 6,
                        callback: (v) => v + 'ms' },
               grid: { drawOnChartArea: false }, border: { display: false } },
       },
@@ -1126,14 +1183,15 @@ async function loadReqs() {
     const pager = document.getElementById('reqPager');
     if (pager) translateTree(pager, true);
   }
-  // populate model dropdown from current page (best-effort)
+  // model filter: the full catalog (plus any older name seen on this page), filled once
   const sel = document.getElementById('reqModel');
-  if (sel && sel.options.length === 1) {
-    const seen = new Set();
-    (data.items || []).forEach(r => seen.add(r.model));
-    [...seen].forEach(m => {
-      const opt = document.createElement('option');
-      opt.value = m; opt.text = m; sel.appendChild(opt);
+  if (sel && !sel.dataset.filled) {
+    sel.dataset.filled = '1';
+    const seen = [...new Set((data.items || []).map(r => r.model))];
+    getModelCatalog().then(catalog => {
+      const cur = sel.value;
+      sel.innerHTML = `<option value="">All models</option>` + modelOptionsHTML(catalog, { markUnavailable: false, extra: seen });
+      sel.value = cur;
     });
   }
 }
@@ -2356,6 +2414,42 @@ async function setHTTPCapture(on) {
 }
 
 
+// ─── Model dropdowns ─────────────────────────────────────────────────────────────
+// The full catalog (api/config "catalog") lists every non-retired model, grouped
+// (Gemini 3.6+ → Gemini 4 Hydrogen/Neon/Carbon → Thinking → Media → Older & aliases).
+// Models that need a signed-in account stay selectable but are labelled; the API
+// rejects them with an explicit "needs a cookie" error instead of downgrading.
+let modelCatalogCache = null;
+async function getModelCatalog() {
+  if (modelCatalogCache) return modelCatalogCache;
+  try {
+    const data = await api('api/config');
+    if (data && Array.isArray(data.catalog) && data.catalog.length) modelCatalogCache = data.catalog;
+    else if (data && data.models) modelCatalogCache = data.models.map(id => ({ id, group: 'Models', available: true }));
+  } catch (e) {}
+  return modelCatalogCache || [];
+}
+function modelOptionsHTML(catalog, { markUnavailable = true, extra = [] } = {}) {
+  const groups = new Map();
+  catalog.forEach(m => {
+    if (!groups.has(m.group)) groups.set(m.group, []);
+    groups.get(m.group).push(m);
+  });
+  const known = new Set(catalog.map(m => m.id));
+  const others = extra.filter(id => id && !known.has(id));
+  if (others.length) groups.set('Other (seen in log)', others.map(id => ({ id, available: true })));
+  let html = '';
+  for (const [g, list] of groups) {
+    html += `<optgroup label="${escapeHtml(g)}">` + list.map(m => {
+      let label = m.id;
+      if (m.upstream && !m.id.includes(m.upstream.toLowerCase().replace(/ /g, '-'))) label += ` — ${m.upstream}`;
+      if (markUnavailable && m.available === false) label += ' · needs signed-in account';
+      return `<option value="${escapeHtml(m.id)}" title="${escapeHtml(m.desc || '')}">${escapeHtml(label)}</option>`;
+    }).join('') + '</optgroup>';
+  }
+  return html;
+}
+
 // ─── Chat ───────────────────────────────────────────────────────────────────
 let chatMessages = [];
 let chatBusy = false;
@@ -2364,11 +2458,13 @@ async function chatInit() {
   const sel = document.getElementById('chatModel');
   if (!sel) return;
   try {
-    const data = await api('api/config');
-    const list = (data && data.models && data.models.length) ? data.models : ['gemini-3.6-flash'];
-    sel.innerHTML = list.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+    const catalog = await getModelCatalog();
+    const list = catalog.length ? catalog : [{ id: 'gemini-3.6-flash', group: 'Models', available: true }];
+    sel.innerHTML = modelOptionsHTML(list);
+    const ids = list.map(m => m.id);
     const saved = localStorage.getItem('chatModel');
-    if (saved && list.includes(saved)) sel.value = saved;
+    if (saved && ids.includes(saved)) sel.value = saved;
+    else if (ids.includes('gemini-3.6-flash')) sel.value = 'gemini-3.6-flash';
     sel.onchange = () => { try { localStorage.setItem('chatModel', sel.value); } catch (e) {} };
   } catch (e) { /* keep the empty select */ }
   const ta = document.getElementById('chatText');
@@ -2633,6 +2729,7 @@ function renderShell() {
              title="GitHub repository" aria-label="GitHub">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">${ICONS.github}</svg>
           </a>
+          <button class="btn theme-btn" id="themeBtn" onclick="toggleTheme()" title="Dark / light mode" aria-label="Toggle dark mode">☾</button>
           <button class="btn" id="langBtn" onclick="toggleLang()" style="padding:5px 10px;font-size:12px" title="Switch language / 切换语言">EN</button>
           <span class="dot" id="healthDot"></span>
           <span class="muted" id="healthText">Running</span>
@@ -3555,6 +3652,8 @@ function i18nInit() {
   i18nObserver = new MutationObserver(() => i18nSchedule());
   i18nObserver.observe(app, { childList: true, subtree: true, characterData: true });
   updateLangBtn();
+  updateThemeBtn();
+  initColResizeObserver();
   if (LANG === 'en') i18nApply();
 }
 function updateLangBtn() {
@@ -3562,6 +3661,119 @@ function updateLangBtn() {
   if (b) b.textContent = LANG === 'en' ? '中' : 'EN';
   document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
   document.title = LANG === 'en' ? 'gemini-web2api Admin Panel' : 'gemini-web2api 管理面板';
+}
+// ── Resizable table columns ─────────────────────────────────────────────────────
+// Every data table in #main (not the key/value .kv tables) gets a drag handle on each
+// header's right edge. Dragging pins all columns to pixel widths (so one column grows
+// without squeezing the others; .table-scroll scrolls if the table gets wider than the
+// card). Widths persist per table in localStorage and are re-applied whenever a page
+// re-renders its table. Double-click a handle to reset that table to its defaults.
+const COLW_PREFIX = 'colw:';
+const COL_MIN = 40;
+function colTablesInMain() {
+  return [...document.querySelectorAll('#main table:not(.kv)')];
+}
+function colKey(tbl) {
+  return COLW_PREFIX + (tbl.id || (currentPage + ':' + colTablesInMain().indexOf(tbl)));
+}
+function colHeaders(tbl) {
+  return [...tbl.querySelectorAll('thead tr:first-child > th')];
+}
+function colElems(tbl) {
+  let cg = tbl.querySelector('colgroup');
+  const n = colHeaders(tbl).length;
+  if (!cg) {
+    cg = document.createElement('colgroup');
+    tbl.insertBefore(cg, tbl.firstChild);
+  }
+  while (cg.children.length < n) cg.appendChild(document.createElement('col'));
+  return [...cg.children].slice(0, n);
+}
+function setColWidths(tbl, widths) {
+  const cols = colElems(tbl);
+  widths.forEach((w, i) => { if (cols[i]) cols[i].style.width = w + 'px'; });
+  tbl.style.width = widths.reduce((a, b) => a + b, 0) + 'px';
+}
+function applySavedColWidths(tbl) {
+  let w = null;
+  try { w = JSON.parse(localStorage.getItem(colKey(tbl)) || 'null'); } catch (e) {}
+  if (Array.isArray(w) && w.length === colHeaders(tbl).length && w.every(x => x >= COL_MIN)) {
+    setColWidths(tbl, w);
+  }
+}
+function initColResize(tbl) {
+  if (tbl.dataset.colrs) return;
+  const ths = colHeaders(tbl);
+  if (ths.length < 2) return;
+  tbl.dataset.colrs = '1';
+  tbl.dataset.colOrig = JSON.stringify({ cols: colElems(tbl).map(c => c.style.width), table: tbl.style.width });
+  ths.forEach((th, i) => {
+    const h = document.createElement('span');
+    h.className = 'col-resizer';
+    h.title = 'Drag to resize · double-click to reset';
+    h.addEventListener('pointerdown', (e) => startColResize(e, tbl, i, h));
+    h.addEventListener('dblclick', (e) => { e.stopPropagation(); resetColWidths(tbl); });
+    h.addEventListener('click', (e) => e.stopPropagation()); // never trigger header sort/click handlers
+    th.appendChild(h);
+  });
+  applySavedColWidths(tbl);
+}
+function startColResize(e, tbl, i, handle) {
+  e.preventDefault(); e.stopPropagation();
+  const widths = colHeaders(tbl).map(th => Math.round(th.getBoundingClientRect().width));
+  setColWidths(tbl, widths); // pin everything to its current pixel width first
+  const startX = e.clientX, startW = widths[i];
+  handle.classList.add('active'); document.body.classList.add('col-resizing');
+  handle.setPointerCapture(e.pointerId);
+  const move = (ev) => {
+    widths[i] = Math.max(COL_MIN, Math.round(startW + ev.clientX - startX));
+    setColWidths(tbl, widths);
+  };
+  const up = () => {
+    handle.removeEventListener('pointermove', move);
+    handle.removeEventListener('pointerup', up);
+    handle.removeEventListener('pointercancel', up);
+    handle.classList.remove('active'); document.body.classList.remove('col-resizing');
+    try { localStorage.setItem(colKey(tbl), JSON.stringify(widths)); } catch (err) {}
+  };
+  handle.addEventListener('pointermove', move);
+  handle.addEventListener('pointerup', up);
+  handle.addEventListener('pointercancel', up);
+}
+function resetColWidths(tbl) {
+  try { localStorage.removeItem(colKey(tbl)); } catch (e) {}
+  let o = null;
+  try { o = JSON.parse(tbl.dataset.colOrig || 'null'); } catch (e) {}
+  if (!o) return;
+  colElems(tbl).forEach((c, i) => { c.style.width = o.cols[i] || ''; });
+  tbl.style.width = o.table || '';
+}
+let colResizeQueued = false;
+function scanColResize() {
+  colResizeQueued = false;
+  colTablesInMain().forEach(initColResize);
+}
+function initColResizeObserver() {
+  const main = document.getElementById('main');
+  if (!main) return;
+  new MutationObserver(() => {
+    if (!colResizeQueued) { colResizeQueued = true; requestAnimationFrame(scanColResize); }
+  }).observe(main, { childList: true, subtree: true });
+  scanColResize();
+}
+function updateThemeBtn() {
+  const b = document.getElementById('themeBtn');
+  if (b) b.textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? '☀' : '☾';
+}
+function toggleTheme() {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  try { localStorage.setItem('theme', next); } catch (e) {}
+  updateThemeBtn();
+  if (currentPage === 'dashboard') {
+    const range = document.getElementById('rangeSel')?.value || '24h';
+    loadChart(range);
+  }
 }
 function toggleLang() {
   LANG = LANG === 'en' ? 'zh' : 'en';

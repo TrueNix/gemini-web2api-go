@@ -19,7 +19,7 @@ ID	Area	Test	File	Type	What it verifies
 18	Cookie auth guard	TestXSRFErrBlamesCookie	cookie_guard_test.go	Automated (Go unit test)	xsrfErrBlamesCookie counts only cookie-caused failures (401/403/login-302/'no SNlM0e') and excludes /sorry-302, 429/502, EOF, and network errors.
 19	Cookie auth guard	TestAppPageStatusErrorText	cookie_guard_test.go	Automated (Go unit test)	The app-page status error renders the exact 'fetch /app: HTTP <code>[ -> host/path]' text relied on by downstream substring matching.
 20	Cookie auth guard	TestExplainCookieFailureSorry	cookie_guard_test.go	Automated (Go unit test)	A /sorry 302 is explained as upstream rate-limiting (try another proxy), while a login 302 is explained as an invalid cookie.
-21	Cookie auth guard	TestAppPageErrorMissingOSID	cookie_guard_test.go	Automated (Go unit test)	TODO: describe
+21	Cookie auth guard	TestAppPageErrorMissingOSID	cookie_guard_test.go	Automated (Go unit test)	A login 302 for a cookie lacking OSID is flagged MissingOSID, blamed on the cookie, and explained as needing a re-export from a gemini.google.com page; OSID present, __Secure-OSID only, /sorry redirects and anonymous requests are handled correctly.
 22	Cookie auth guard	TestAccountAuthUser	cookie_guard_test.go	Automated (Go unit test)	An account's authuser index defaults to 0, is settable/readable, and out-of-range values (<0 or >maxAuthUser) are rejected leaving the prior value intact.
 23	Cookie refresh	TestMergeSetCookie	cookie_refresh_test.go	Automated (Go unit test)	mergeSetCookie applies refreshed SIDCC/__Secure-1PSIDCC values, keeps cookies not sent down, and drops the old values.
 24	Cookie refresh	TestMergeSetCookieAddsNew	cookie_refresh_test.go	Automated (Go unit test)	A brand-new cookie key in the Set-Cookie response is appended rather than dropped.
@@ -27,7 +27,7 @@ ID	Area	Test	File	Type	What it verifies
 26	Cookie refresh	TestMergeSetCookieNoop	cookie_refresh_test.go	Automated (Go unit test)	With no (or unparseable) Set-Cookie, the cookie string is returned byte-identical so content-comparison callers don't see spurious changes.
 27	Cookie refresh	TestMergeSetCookieKeepsEquals	cookie_refresh_test.go	Automated (Go unit test)	A '=' inside a cookie value (base64 padding) is preserved, not mangled by splitting.
 28	Cookie parsing	TestNormalizeCookieForms	cookie_parse_test.go	Automated (Go unit test)	normalizeCookie passes raw strings through and assembles JSON templates into a canonical cookie string regardless of key order, skipping blanks and appending extra fields sorted by name.
-29	Cookie parsing	TestNormalizeCookieExportArrays	cookie_parse_test.go	Automated (Go unit test)	TODO: describe
+29	Cookie parsing	TestNormalizeCookieExportArrays	cookie_parse_test.go	Automated (Go unit test)	Browser-extension cookie arrays and Playwright storageState JSON are normalized into a cookie string that keeps only Google cookies, drops empty values, and lets the more specific gemini.google.com OSID win; empty or non-Google arrays are rejected.
 30	Cookie parsing	TestAccountAddRejectsBlankTemplate	cookie_parse_test.go	Automated (Go unit test)	A JSON template with all-empty values is rejected (criterion is a non-empty SAPISID value, not mere presence of the field name).
 31	Cookie parsing	TestAccountAddAcceptsTemplate	cookie_parse_test.go	Automated (Go unit test)	A filled JSON template enters the pool stored as the assembled raw cookie string with an extractable SAPISID.
 32	Cookie parsing	TestCookiePairsWithoutSpaces	cookie_parse_test.go	Automated (Go unit test)	SAPISID extraction and cookie-name counting work for cookie strings without spaces or with newlines, splitting values only at the first '='.
@@ -48,7 +48,7 @@ ID	Area	Test	File	Type	What it verifies
 47	Cookie rotation & keep-alive	TestMin1PSIDTSInterval	rotate_test.go	Automated (Go unit test)	The minimum 1PSIDTS rotation interval is at least 60s to avoid 429s.
 48	Cookie rotation & keep-alive	TestRotateRetryAfter	rotate_test.go	Automated (Go unit test)	rotateRetryAfter takes the wait seconds from identity.hfcr, falling back to the default interval when absent or out of range.
 49	Cookie rotation & keep-alive	TestSIDCCBackoff	rotate_test.go	Automated (Go unit test)	SIDCC backoff is zero for a fresh account, set for ~the given duration after a 429, and cleared once the deadline passes.
-50	Cookie rotation & keep-alive	TestRotateErrIsAuth	rotate_test.go	Automated (Go unit test)	TODO: describe
+50	Cookie rotation & keep-alive	TestRotateErrIsAuth	rotate_test.go	Automated (Go unit test)	Only RotateCookies 401/403 failures count as auth errors; 429 throttling, keep-alive rate limiting, network errors and nil do not.
 51	Upstream Gemini protocol	TestModelHeader	gemini_test.go	Automated (Go unit test)	Each model name resolves to its correct hex id and x-goog-ext-525001261-jspb header; @think=N is stripped, unknown/removed aliases error, and exactly 5 distinct real hexes exist each with a thinking variant.
 52	Upstream Gemini protocol	TestEmptyFrameDetection	gemini_test.go	Automated (Go unit test)	A rejected response (end frame only, no content frame) parses to empty text while a normal response extracts the body text.
 53	Upstream Gemini protocol	TestUsageUsesTokenizer	gemini_test.go	Automated (Go unit test)	buildUsage counts prompt/completion tokens via tiktoken (not chars/4) for both chat and responses shapes, with correct totals and field names.
@@ -57,7 +57,7 @@ ID	Area	Test	File	Type	What it verifies
 56	Upstream Gemini protocol	TestExtractUpstreamModel	gemini_test.go	Automated (Go unit test)	The upstream self-reported model name is extracted fully (including suffixes) from a normal frame and returns empty for a rejected response.
 57	Upstream Gemini protocol	TestProHiddenWithoutCookie	gemini_test.go	Automated (Go unit test)	Login-only models (3.8 Flash, thinking variants) are hidden without a cookie with an actionable error, and exposed/resolvable once a cookie is present; unknown models still report 'unknown model'.
 58	Upstream Gemini protocol	TestRetiredModels	gemini_test.go	Automated (Go unit test)	Retired models (3.1 Pro) never appear in the list with or without a cookie and resolve to a retirement error naming the replacement.
-59	Upstream Gemini protocol	TestPro31IsNeonAlias	gemini_test.go	Automated (Go unit test)	TODO: describe
+59	Upstream Gemini protocol	TestPro31IsNeonAlias	gemini_test.go	Automated (Go unit test)	gemini-3.1-pro and its thinking variant are listed and resolve to the same upstream mode as gemini-4-neon.
 60	Upstream Gemini protocol	TestReplaceRetiredDefault	gemini_test.go	Automated (Go unit test)	A retired default model is replaced with the fallback default while other RuntimeConfig fields are untouched.
 61	Upstream Gemini protocol	TestModelNeedsLogin	gemini_test.go	Automated (Go unit test)	modelNeedsLogin is pinned per model (only plaintext non-thinking 3.6/3.5-lite are anonymous) and agrees with availableModels' no-cookie exclusion set.
 62	Upstream Gemini protocol	TestCookieHealthView	gemini_test.go	Automated (Go unit test)	cookieAcctView derives panel health: fail_count>0 = dead, manually disabled with no failures = disabled, never-succeeded = unknown, otherwise ok.
@@ -65,10 +65,10 @@ ID	Area	Test	File	Type	What it verifies
 64	Upstream Gemini protocol	TestAnonFirstEligible	gemini_test.go	Automated (Go unit test)	anon-first is always off when the switch is off; when on, only plaintext no-attachment non-thinking anonymous-capable requests go anonymous.
 65	Upstream Gemini protocol	TestClassifyError	gemini_test.go	Automated (Go unit test)	classifyError buckets error strings into actionable categories (upstream_rejected, rate_limited_local, blocked_sorry, upstream_429/http_error, bad_request, network).
 66	Upstream Gemini protocol	TestFailureReplyInLine	gemini_test.go	Automated (Go unit test)	A truthy inner[31] marks an upstream error-boilerplate reply, and a short inner array doesn't go out of bounds.
-67	Upstream Gemini protocol	TestAnonWireMode	gemini_test.go	Automated (Go unit test)	TODO: describe
-68	Upstream Gemini protocol	TestDeltaTrackerAutoLinkRewriteNoTruncation	gemini_test.go	Automated (Go unit test)	TODO: describe
-69	Upstream Gemini protocol	TestStripCiteMarkers	gemini_test.go	Automated (Go unit test)	TODO: describe
-70	Upstream Gemini protocol	TestDeltaTrackerHoldsPartialCite	gemini_test.go	Automated (Go unit test)	TODO: describe
+67	Upstream Gemini protocol	TestAnonWireMode	gemini_test.go	Automated (Go unit test)	Each model uses the correct upstream wire mode for anonymous versus signed-in requests.
+68	Upstream Gemini protocol	TestDeltaTrackerAutoLinkRewriteNoTruncation	gemini_test.go	Automated (Go unit test)	The streaming delta tracker holds back half-written URLs that Gemini later rewrites into markdown links, so the streamed output matches the final text without truncation, and a genuine rewrite of already-sent text is flagged as diverged.
+69	Upstream Gemini protocol	TestStripCiteMarkers	gemini_test.go	Automated (Go unit test)	Gemini [cite_start], [cite_end] and [cite: N] markers are stripped from reply text but left intact inside code blocks.
+70	Upstream Gemini protocol	TestDeltaTrackerHoldsPartialCite	gemini_test.go	Automated (Go unit test)	The streaming delta tracker holds a partially received [cite...] marker until it can be stripped, so no citation fragments leak into the stream.
 71	Native Gemini API (/v1beta)	TestGeminiAPIToMessagesFunctionCalling	gemini_api_test.go	Automated (Go unit test)	A /v1beta request with function declarations, a prior functionCall and a functionResponse translates into a prompt with system instruction, forced tool, prior-call fence and tool result, with allowedFunctionNames filtering other tools out.
 72	Native Gemini API (/v1beta)	TestGeminiAPIToMessagesModes	gemini_api_test.go	Automated (Go unit test)	functionCallingConfig mode maps NONE/ANY/AUTO/'' to none/required/auto/auto tool choice.
 73	Native Gemini API (/v1beta)	TestGeminiAPIToMessagesMedia	gemini_api_test.go	Automated (Go unit test)	inlineData image and fileData video parts become image_url/video_url parts, while a PDF inlineData or a files/ fileUri is rejected.
@@ -92,8 +92,8 @@ ID	Area	Test	File	Type	What it verifies
 91	Hydrogen model mapping	TestHydrogenCookieGateAndModelLists	hydrogen_test.go	Automated (Go unit test)	Hydrogen models resolve only when signed in (anonymous selection explains the cookie requirement) and appear in /v1/models and /v1beta/models listings only when signed in.
 92	HTTP client & fingerprint	TestBrowserHeadersProfileSwitch	client_test.go	Automated (Go unit test)	applyChromeHeaders sets Chrome UA + Sec-CH-UA for chrome_146, swaps to Firefox UA and wipes Sec-CH-UA headers for firefox_147, and maps the 'zen' profile to Firefox.
 93	HTTP client & fingerprint	TestFirefoxFingerprintToggle	client_test.go	Automated (Go unit test)	The experimental Firefox-fingerprint toggle overrides impersonate: off keeps Chrome, on forces Firefox across both effectiveImpersonate and the header layer.
-94	HTTP client & fingerprint	TestFetchSite	client_test.go	Automated (Go unit test)	TODO: describe
-95	HTTP client & fingerprint	TestChromeVersionFollowsProfile	client_test.go	Automated (Go unit test)	TODO: describe
+94	HTTP client & fingerprint	TestFetchSite	client_test.go	Automated (Go unit test)	Sec-Fetch-Site is computed as same-origin, same-site or cross-site per target host (case-insensitive, no lookalike-domain matches), and download links are sent as cross-site.
+95	HTTP client & fingerprint	TestChromeVersionFollowsProfile	client_test.go	Automated (Go unit test)	The User-Agent and Sec-CH-UA Chrome version follow the configured impersonation profile, falling back to 146 for unknown or empty profiles.
 96	Client timeout	TestClientCacheFollowsTimeout	client_timeout_test.go	Automated (Go unit test)	A panel change to request_timeout_sec is reflected immediately by the cached stdlib client (no stale timeout).
 97	Timeout retry	TestIsUpstreamTimeout	timeout_retry_test.go	Automated (Go unit test)	isUpstreamTimeout recognizes header-stall and mid-body-read timeouts for both HTTP clients plus the wrapped new-protocol timeout, and excludes nil/EOF/no-content/connection-refused.
 98	Stream keep-alive	TestStreamKeepalive	keepalive_test.go	Automated (Go unit test)	Keepalive pings only after a full idle interval, never while the body streams, and stops after Stop (idempotent, nil-safe).
@@ -105,9 +105,9 @@ ID	Area	Test	File	Type	What it verifies
 104	Tool gating	TestToolFenceGateMatchesParse	toolgate_test.go	Automated (Go unit test)	The gate's streamed output plus parseToolCalls' final text reassemble into the same body (streaming / non-streaming agreement).
 105	Tool gating	TestToolCallWithFencedArgs	toolgate_test.go	Automated (Go unit test)	``` inside tool-call arguments doesn't truncate the call; full arguments parse, no half-JSON leaks, and streamed output matches the final body.
 106	Tool gating	TestToolFenceGateUnclosed	toolgate_test.go	Automated (Go unit test)	An unclosed fence is held back during streaming and refilled by remainingOf at end-of-stream so no content is lost.
-107	Tool gating	TestToolFenceGateBrokenFenceTail	toolgate_test.go	Automated (Go unit test)	TODO: describe
-108	Tool gating	TestToolCallFencedArgsNeedsRepair	toolgate_test.go	Automated (Go unit test)	TODO: describe
-109	Tool gating	TestToolCallFencedArgsUnparseable	toolgate_test.go	Automated (Go unit test)	TODO: describe
+107	Tool gating	TestToolFenceGateBrokenFenceTail	toolgate_test.go	Automated (Go unit test)	A tool_call fence with unparseable JSON yields no call, is removed from the final text, and streamed output plus the tail still equals the final text.
+108	Tool gating	TestToolCallFencedArgsNeedsRepair	toolgate_test.go	Automated (Go unit test)	A tool call whose string argument contains its own ``` fence (e.g. mermaid) is repaired and parsed correctly, and the arguments never leak into the streamed text.
+109	Tool gating	TestToolCallFencedArgsUnparseable	toolgate_test.go	Automated (Go unit test)	An unparseable fenced tool call with nested fences is dropped from the text and parseToolCallsDiag reports a drop reason.
 110	Tool gating	TestPartialPrefixLen	toolgate_test.go	Automated (Go unit test)	partialPrefixLen returns the length of a trailing partial fence match, cutting only on ASCII boundaries (never splitting a multibyte char).
 111	Tool gating	TestParseToolCallsArgsShapes	toolgate_test.go	Automated (Go unit test)	parseToolCalls shapes missing/null/renamed/flattened/double-encoded arguments into a JSON object (never 'null') and discards a name-less fence.
 112	Tool gating	TestParseToolCallsOnlyBadFenceIsEmpty	toolgate_test.go	Automated (Go unit test)	A reply that is only an unparseable fence returns empty body and no calls (treated as failure, not 200 + content:null).
@@ -118,8 +118,8 @@ ID	Area	Test	File	Type	What it verifies
 117	Strict model validation	TestReadBodyStopsOnCallbackError	strict_model_test.go	Automated (Go unit test)	readBody stops immediately on a callback error and does not invoke the callback for later lines.
 118	Strict model validation	TestModelDowngraded	strict_model_test.go	Automated (Go unit test)	modelDowngraded accepts the upstream Argon/Carbon and Flash/Hydrogen renames as same-tier but flags genuine downgrades, breaking the name prefix on a word boundary.
 119	Strict model validation	TestEveryChatModelHasUpstream	strict_model_test.go	Automated (Go unit test)	Every non-media model registers an Upstream so strict_model doesn't silently fail for it.
-120	Strict model validation	TestModelDowngradedIgnoresMediaBackend	strict_model_test.go	Automated (Go unit test)	TODO: describe
-121	Strict model validation	TestReportedMediaTool	strict_model_test.go	Automated (Go unit test)	TODO: describe
+120	Strict model validation	TestModelDowngradedIgnoresMediaBackend	strict_model_test.go	Automated (Go unit test)	Media backends (Nano Banana, Lyria) reported as the upstream model are not treated as a downgrade and do not abort strict mode, while Flash-Lite still is.
+121	Strict model validation	TestReportedMediaTool	strict_model_test.go	Automated (Go unit test)	Upstream model names are mapped to the right media tool (Nano Banana to image, Lyria to music), with text models and near-miss names mapping to none.
 122	Video input handling	TestInputReferenceSrc	video_input_test.go	Automated (Go unit test)	inputReferenceSrc extracts the source URL/data-URL from the various input_reference shapes and empty for none.
 123	Video input handling	TestCreateVideoAcceptsInputReference	video_input_test.go	Automated (Go unit test)	/v1/videos accepts input_reference as a JSON data URL and as a multipart file upload, and a bad reference fails the POST with 400 (not the job).
 124	Video input handling	TestVideoSize	video_input_test.go	Automated (Go unit test)	videoSize maps size/aspect_ratio aliases to pixel dimensions and rejects unsupported ratios (e.g. 1:1).
@@ -155,7 +155,7 @@ ID	Area	Test	File	Type	What it verifies
 154	Proxy pool exhaustion	TestProxyConcurrencyLimitReportsConcurrent	proxy_exhaustion_test.go	Automated (Go unit test)	Hitting the per-IP concurrency limit returns a RateLimitError with reason 'concurrent'.
 155	Proxy pool exhaustion	TestProxyCircuitBreakerReturnsHTTP502Not429	proxy_exhaustion_test.go	Automated (Go unit test)	A tripped circuit breaker surfaces as HTTP 502 proxy_unavailable on /v1/chat/completions, not 429.
 156	Temporary chat	TestTemporaryChatEligible	temporary_chat_test.go	Automated (Go unit test)	temporaryChatEligible is true only when temporary_chat is on and multi_turn is off (multi-turn always suppresses it).
-157	Temporary chat	TestTemporaryChatForSkipsHistoryTools	temporary_chat_test.go	Automated (Go unit test)	TODO: describe
+157	Temporary chat	TestTemporaryChatForSkipsHistoryTools	temporary_chat_test.go	Automated (Go unit test)	With temporary chat on, plain text and image requests use a temporary chat while video and music (which need history) do not; with it off, nothing does.
 158	Web search	TestExtractGrounding	search_test.go	Automated (Go unit test)	extractGrounding parses non-empty web-search grounding sources from a captured response, each with a URL stripped of the #:~:text= fragment (skipped if the fixture is absent).
 159	API key auth	TestRequireAPIKeyAcceptsGoogleSDKForms	apikey_test.go	Automated (Go unit test)	requireAPIKey accepts the key via Bearer, x-api-key, x-goog-api-key and ?key= query, and rejects wrong/missing keys with 401.
 160	Admin UI markup	TestRenderUIMarkup	ui_markup_test.go	Automated (Go unit test)	renderUIMarkup converts Gemini UI tags (Sequence/Step, Carousel video, TemplateWidget checklist, FollowUp, ElicitationsGroup) into the expected Markdown.
@@ -165,101 +165,124 @@ ID	Area	Test	File	Type	What it verifies
 164	Admin UI markup	TestRenderUIMarkupCarouselWithoutVideos	ui_markup_test.go	Automated (Go unit test)	A carousel whose video can't be matched to data drops the whole block, leaving no blank-line pile.
 165	Admin UI markup	TestVideosInLine	ui_markup_test.go	Automated (Go unit test)	videosInLine extracts YouTube video (title/url/channel) entries from the nested response line structure.
 166	Admin UI markup	TestStripImagePlaceholders	ui_markup_test.go	Automated (Go unit test)	stripImagePlaceholders removes image-generation placeholder links anywhere, emits no half-link while streaming (each step a prefix), and leaves plain links untouched.
-167	Admin UI markup	TestRenderUIMarkupSteps	ui_markup_test.go	Automated (Go unit test)	TODO: describe
-168	Other	TestAdminChatBridgesLocalAPI	admin_chat_test.go	Automated (Go unit test)	TODO: describe
-169	Other	TestAdminChatStreams	admin_chat_test.go	Automated (Go unit test)	TODO: describe
-170	Other	TestAdminChatRejectsEmptyMessages	admin_chat_test.go	Automated (Go unit test)	TODO: describe
-171	Other	TestNormalizeCAPEMAndDER	ca_test.go	Automated (Go unit test)	TODO: describe
-172	Other	TestNormalizeCARejectsGarbage	ca_test.go	Automated (Go unit test)	TODO: describe
-173	Other	TestApplyCAPoolAndStatus	ca_test.go	Automated (Go unit test)	TODO: describe
-174	Other	TestStdlibClientUsesCustomCA	ca_test.go	Automated (Go unit test)	TODO: describe
-175	Other	TestExtractUpstreamModelID	content_signals_test.go	Automated (Go unit test)	TODO: describe
-176	Other	TestClassifyDowngrade	content_signals_test.go	Automated (Go unit test)	TODO: describe
-177	Other	TestLooksRefused	content_signals_test.go	Automated (Go unit test)	TODO: describe
-178	Other	TestInsertRequestStoresDerivedSignals	content_signals_test.go	Automated (Go unit test)	TODO: describe
-179	Other	TestCanonicalMessagesTracksToolIdentity	conversation_test.go	Automated (Go unit test)	TODO: describe
-180	Other	TestCanonicalMessagesTracksToolResultAssociation	conversation_test.go	Automated (Go unit test)	TODO: describe
-181	Other	TestCanonicalMessagesDoesNotConfuseMessageBoundaries	conversation_test.go	Automated (Go unit test)	TODO: describe
-182	Other	TestCanonicalMessagesNormalizesOnlyToolArguments	conversation_test.go	Automated (Go unit test)	TODO: describe
-183	Other	TestCanonicalMessagesCoalescesAssistantReplay	conversation_test.go	Automated (Go unit test)	TODO: describe
-184	Other	TestConversationScopeSeparatesModelToolsAndRequests	conversation_test.go	Automated (Go unit test)	TODO: describe
-185	Other	TestConversationTakeSelectsLongestProperPrefixAndCopiesState	conversation_test.go	Automated (Go unit test)	TODO: describe
-186	Other	TestConversationTakeRejectsExpiredState	conversation_test.go	Automated (Go unit test)	TODO: describe
-187	Other	TestConversationTakeHasOneConcurrentOwner	conversation_test.go	Automated (Go unit test)	TODO: describe
-188	Other	TestCallGeminiConvSendsAllNewToolAndUserMessages	conversation_test.go	Automated (Go unit test)	TODO: describe
-189	Other	TestCallGeminiConvPlainChatAndConsumedHeads	conversation_test.go	Automated (Go unit test)	TODO: describe
-190	Other	TestCallGeminiConvChangedHistoryOrScopeStartsFresh	conversation_test.go	Automated (Go unit test)	TODO: describe
-191	Other	TestCallGeminiConvFailedContinuationIsNotReused	conversation_test.go	Automated (Go unit test)	TODO: describe
-192	Other	TestCallGeminiConvEmptyContinuationIsNotReused	conversation_test.go	Automated (Go unit test)	TODO: describe
-193	Other	TestGeminiConversationFingerprintNormalizesOptionalWireIDs	conversation_test.go	Automated (Go unit test)	TODO: describe
-194	Other	TestGeminiConversationFingerprintKeepsExplicitResultAssociation	conversation_test.go	Automated (Go unit test)	TODO: describe
-195	Other	TestCallGeminiConvSwitchesAccountWhenXSRFFails	conversation_test.go	Automated (Go unit test)	TODO: describe
-196	Other	TestCallGeminiConvAllAccountsUnusable	conversation_test.go	Automated (Go unit test)	TODO: describe
-197	Other	TestCallGeminiConvAppendsUnrequestedMedia	conversation_test.go	Automated (Go unit test)	TODO: describe
-198	Other	TestParseConvIDsCandidateInWrappedPayload	conversation_test.go	Automated (Go unit test)	TODO: describe
-199	Other	TestAccountSync	cookie_sync_test.go	Automated (Go unit test)	TODO: describe
-200	Other	TestHandleAdminCookieSync	cookie_sync_test.go	Automated (Go unit test)	TODO: describe
-201	Other	TestDumpHTTPRequestRedactsAndKeepsAllHeadersAndBody	debug_http_test.go	Automated (Go unit test)	TODO: describe
-202	Other	TestDumpHTTPRequestSecretsFlagRevealsValues	debug_http_test.go	Automated (Go unit test)	TODO: describe
-203	Other	TestDumpHTTPRequestBodyTruncation	debug_http_test.go	Automated (Go unit test)	TODO: describe
-204	Other	TestDumpHTTPRequestHeadersOnlyWhenBodyLimitZero	debug_http_test.go	Automated (Go unit test)	TODO: describe
-205	Other	TestDebugTransportForwardsAndDumps	debug_http_test.go	Automated (Go unit test)	TODO: describe
-206	Other	TestDebugTransportLiveToggle	debug_http_test.go	Automated (Go unit test)	TODO: describe
-207	Other	TestCaptureStoresRawTextInRing	debug_http_test.go	Automated (Go unit test)	TODO: describe
-208	Other	TestRingCapacityKeepsNewest	debug_http_test.go	Automated (Go unit test)	TODO: describe
-209	Other	TestCaptureDoesNotRequireConsoleOutput	debug_http_test.go	Automated (Go unit test)	TODO: describe
-210	Other	TestAdminHTTPDumpAPI	debug_http_test.go	Automated (Go unit test)	TODO: describe
-211	Other	TestDebugTLSClientDumpsAndForwards	debug_http_test.go	Automated (Go unit test)	TODO: describe
-212	Other	TestDebugDisabledStillForwards	debug_http_test.go	Automated (Go unit test)	TODO: describe
-213	Other	TestGetTLSClientCacheKeepsDumpWrapper	debug_http_test.go	Automated (Go unit test)	TODO: describe
-214	Other	TestSetupDebugHTTPWritesFile	debug_http_test.go	Automated (Go unit test)	TODO: describe
-215	Other	TestNativeDocumentPair	file_input_test.go	Automated (Go unit test)	TODO: describe
-216	Other	TestResponsesPreservesNativeDocumentsAndMedia	file_input_test.go	Automated (Go unit test)	TODO: describe
-217	Other	TestNativeDocumentValidation	file_input_test.go	Automated (Go unit test)	TODO: describe
-218	Other	TestNativeBinaryAndTextFormatsPreserveBytes	file_input_test.go	Automated (Go unit test)	TODO: describe
-219	Other	TestMixedAttachmentLimits	file_input_test.go	Automated (Go unit test)	TODO: describe
-220	Other	TestChatInputAudio	file_input_test.go	Automated (Go unit test)	TODO: describe
-221	Other	TestGeminiGenerateContentBinaryFile	file_input_test.go	Automated (Go unit test)	TODO: describe
-222	Other	TestReadAPIBodyLimit	file_input_test.go	Automated (Go unit test)	TODO: describe
-223	Other	TestGeminiHandlerContinuesToolHistoryWithoutCallIDs	gemini_conversation_test.go	Automated (Go unit test)	TODO: describe
-224	Other	TestReadBodyWithIdle_Fires	idle_timeout_test.go	Automated (Go unit test)	TODO: describe
-225	Other	TestReadBodyWithIdle_NoFalseTrip	idle_timeout_test.go	Automated (Go unit test)	TODO: describe
-226	Other	TestReadBodyWithIdle_Disabled	idle_timeout_test.go	Automated (Go unit test)	TODO: describe
-227	Other	TestIdleTimeoutRetrySemantics	idle_timeout_test.go	Automated (Go unit test)	TODO: describe
-228	Other	TestTLSKeyLogKeepsClientHello	keylog_test.go	Automated (Go unit test)	TODO: describe
-229	Other	TestTLSKeyLogWiring	keylog_test.go	Automated (Go unit test)	TODO: describe
-230	Other	TestLogRingBuffer_AddAndCapacity	logger_test.go	Automated (Go unit test)	TODO: describe
-231	Other	TestLogRingBuffer_MetaParsing	logger_test.go	Automated (Go unit test)	TODO: describe
-232	Other	TestLogRingBuffer_Filtering	logger_test.go	Automated (Go unit test)	TODO: describe
-233	Other	TestHandleAdminLogs_JSONAndText	logger_test.go	Automated (Go unit test)	TODO: describe
-234	Other	TestLogRingBuffer_TailClampsToCapacity	logger_test.go	Automated (Go unit test)	TODO: describe
-235	Other	TestMediaReplyImage	media_reply_test.go	Automated (Go unit test)	TODO: describe
-236	Other	TestMediaReplyMusicNoArtifactStillErrors	media_reply_test.go	Automated (Go unit test)	TODO: describe
-237	Other	TestImageGenStarted	media_reply_test.go	Automated (Go unit test)	TODO: describe
-238	Other	TestApplyNoHangSlots	nohang_test.go	Automated (Go unit test)	TODO: describe
-239	Other	TestExhaustedQuotaReset	quota_reset_test.go	Automated (Go unit test)	TODO: describe
-240	Other	TestMarkDowngradedUsesQuotaReset	quota_reset_test.go	Automated (Go unit test)	TODO: describe
-241	Other	TestResponsesInputStandaloneFunctionCalls	responses_input_test.go	Automated (Go unit test)	TODO: describe
-242	Other	TestResponsesInputAssistantReplayGrouping	responses_input_test.go	Automated (Go unit test)	TODO: describe
-243	Other	TestResponsesInputToolNamesAndExtraMessages	responses_input_test.go	Automated (Go unit test)	TODO: describe
-244	Other	TestResponsesInputStringAndExplicitToolName	responses_input_test.go	Automated (Go unit test)	TODO: describe
-245	Other	TestResponsesHandlerToolReplayContinuesConversation	responses_input_test.go	Automated (Go unit test)	TODO: describe
-246	Other	TestResponsesRequestNamespaceIsolation	responses_input_test.go	Automated (Go unit test)	TODO: describe
-247	Other	TestRequestTimeoutBounds	runtime_test.go	Automated (Go unit test)	TODO: describe
-248	Other	TestStrictBindingKeepsBoundProxy	strict_proxy_binding_test.go	Automated (Go unit test)	TODO: describe
-249	Other	TestNonStrictBindingFallsBackToOtherProxy	strict_proxy_binding_test.go	Automated (Go unit test)	TODO: describe
-250	Other	TestStrictBoundElsewhere	strict_proxy_binding_test.go	Automated (Go unit test)	TODO: describe
-251	Other	TestStrictBindingSwitchesAccountNotProxy	strict_proxy_binding_test.go	Automated (Go unit test)	TODO: describe
-252	Other	TestPatchAccountProxyID	strict_proxy_binding_test.go	Automated (Go unit test)	TODO: describe
-253	Other	TestParseTierPayload	tier_test.go	Automated (Go unit test)	TODO: describe
-254	Other	TestAccountTierCachesAndRetries	tier_test.go	Automated (Go unit test)	TODO: describe
-255	Other	TestParseToolCallsRepairsCommonJSONSlips	tool_repair_test.go	Automated (Go unit test)	TODO: describe
-256	Other	TestParseToolCallsKeepsCiteInsideString	tool_repair_test.go	Automated (Go unit test)	TODO: describe
-257	Other	TestParseToolCallsRepairStillRejectsBroken	tool_repair_test.go	Automated (Go unit test)	TODO: describe
-258	Other	TestRepairToolJSONLeavesValidJSONUnchanged	tool_repair_test.go	Automated (Go unit test)	TODO: describe
-259	Other	TestParseToolCallsDiagReportsDropReason	tool_repair_test.go	Automated (Go unit test)	TODO: describe
-260	Other	TestResumableUploadPreservesMIMEAndBytes	upload_mime_test.go	Automated (Go unit test)	TODO: describe
-261	Other	TestUploadWithoutLegacyXSRF	upload_tokens_test.go	Automated (Go unit test)	TODO: describe
-262	Other	TestUploadRefreshesIncompleteLegacyCache	upload_tokens_test.go	Automated (Go unit test)	TODO: describe
-263	Other	TestUploadParameterErrors	upload_tokens_test.go	Automated (Go unit test)	TODO: describe
-264	Other	TestGetXSRFRefreshAhead	xsrf_refresh_test.go	Automated (Go unit test)	TODO: describe
+167	Admin UI markup	TestRenderUIMarkupSteps	ui_markup_test.go	Automated (Go unit test)	<Steps>/<Step> UI markup renders identically to <Sequence> markup, leaving no raw <Step tags in the output.
+168	Other	TestModelCatalogOrderAndGroups	admin_catalog_test.go	Automated (Go unit test)	The admin model catalog lists every non-retired model, grouped (Gemini 3.6+, Gemini 4, Thinking, Media & tools, Older & aliases) and ordered 3.6 → 3.8 → 4 Hydrogen → Neon → Carbon.
+169	Other	TestModelCatalogMarksLoginOnlyUnavailableWithoutCookie	admin_catalog_test.go	Automated (Go unit test)	Without a cookie, login-only models such as 4 Carbon are listed but marked unavailable, while 3.6 Flash stays available.
+170	Other	TestAdminChatBridgesLocalAPI	admin_chat_test.go	Automated (Go unit test)	The admin chat endpoint proxies a non-streaming request to the local OpenAI-compatible API and returns its response.
+171	Other	TestAdminChatStreams	admin_chat_test.go	Automated (Go unit test)	The admin chat endpoint relays a streaming request as text/event-stream, including the [DONE] terminator.
+172	Other	TestAdminChatRejectsEmptyMessages	admin_chat_test.go	Automated (Go unit test)	The admin chat endpoint rejects a request with an empty messages array with HTTP 400.
+173	Other	TestHTTPDumpExportCSV	admin_httpdump_export_test.go	Automated (Go unit test)	The HTTP Dump CSV export returns 200 with a text/csv content type and an http-dump attachment filename.
+174	Other	TestHTTPDumpExportCSVFormulaSafe	admin_httpdump_export_test.go	Automated (Go unit test)	CSV export escapes captured values that start with a formula character, so a spreadsheet does not evaluate them.
+175	Other	TestSplitDumpTextAndDecodeBody	admin_httpdump_export_test.go	Automated (Go unit test)	splitDumpText separates a raw dump into headers and body, and decodeDumpBody form-decodes the body into the readable prompt payload.
+176	Other	TestHTTPDumpExportHTML	admin_httpdump_export_test.go	Automated (Go unit test)	The HTML export is a self-contained report that includes source and exit IPs and HTML-escapes captured content.
+177	Other	TestHTTPDumpExportRawIncludesIPs	admin_httpdump_export_test.go	Automated (Go unit test)	The raw text export prefixes each request with its metadata, including source and exit IP.
+178	Other	TestNormalizeCAPEMAndDER	ca_test.go	Automated (Go unit test)	A custom CA certificate is accepted in both PEM and DER form and normalized to the same certificate.
+179	Other	TestNormalizeCARejectsGarbage	ca_test.go	Automated (Go unit test)	Input that is not a certificate is rejected as a custom CA.
+180	Other	TestApplyCAPoolAndStatus	ca_test.go	Automated (Go unit test)	Applying a custom CA installs a versioned cert pool and reports loaded status with subject, SHA-256 and expiry.
+181	Other	TestStdlibClientUsesCustomCA	ca_test.go	Automated (Go unit test)	After a custom CA is applied, the stdlib HTTP client's transport trusts it via RootCAs.
+182	Other	TestExtractUpstreamModelID	content_signals_test.go	Automated (Go unit test)	The upstream model ID hash is extracted from the raw Gemini response, and an empty string is returned when no model frame is present.
+183	Other	TestClassifyDowngrade	content_signals_test.go	Automated (Go unit test)	Upstream self-reported models are classified as ok, rename (known alias) or downgrade, with unknown when there is no report or the model is unknown.
+184	Other	TestLooksRefused	content_signals_test.go	Automated (Go unit test)	Common refusal phrasings are detected as refusals while normal answers and empty text are not.
+185	Other	TestInsertRequestStoresDerivedSignals	content_signals_test.go	Automated (Go unit test)	Derived signals (upstream model ID, downgrade class, refused flag) are stored on the request row and read back unchanged.
+186	Other	TestCanonicalMessagesTracksToolIdentity	conversation_test.go	Automated (Go unit test)	Tool-call histories that differ in call ID, function name or arguments produce different conversation fingerprints.
+187	Other	TestCanonicalMessagesTracksToolResultAssociation	conversation_test.go	Automated (Go unit test)	Tool results with the same content but a different tool name or tool_call_id produce different conversation fingerprints.
+188	Other	TestCanonicalMessagesDoesNotConfuseMessageBoundaries	conversation_test.go	Automated (Go unit test)	Message text containing the internal separator characters cannot collide with a different multi-message history.
+189	Other	TestCanonicalMessagesNormalizesOnlyToolArguments	conversation_test.go	Automated (Go unit test)	Conversation fingerprints ignore JSON formatting and key order in tool arguments only, keep plain-text whitespace significant, and preserve large-integer precision.
+190	Other	TestCanonicalMessagesCoalescesAssistantReplay	conversation_test.go	Automated (Go unit test)	Assistant text and tool calls sent as one message or as separate items in either order produce the same conversation fingerprint.
+191	Other	TestConversationScopeSeparatesModelToolsAndRequests	conversation_test.go	Automated (Go unit test)	A change in model mode, thinking level, tool schema, tool_choice or request scope yields a different conversation scope key.
+192	Other	TestConversationTakeSelectsLongestProperPrefixAndCopiesState	conversation_test.go	Automated (Go unit test)	Conversation lookup picks the longest proper-prefix entry, returns a copy of the state as stored, and consumes only that entry.
+193	Other	TestConversationTakeRejectsExpiredState	conversation_test.go	Automated (Go unit test)	An expired conversation entry is not reused (the request cold-starts) and is removed from the store.
+194	Other	TestConversationTakeHasOneConcurrentOwner	conversation_test.go	Automated (Go unit test)	Among concurrent requests for the same stored conversation, exactly one takes ownership of it.
+195	Other	TestCallGeminiConvSendsAllNewToolAndUserMessages	conversation_test.go	Automated (Go unit test)	A continuation turn reuses the same upstream conversation, account and proxy, sends all new tool results and user messages, and does not resend the system prompt, original question or tool list.
+196	Other	TestCallGeminiConvPlainChatAndConsumedHeads	conversation_test.go	Automated (Go unit test)	A plain follow-up chat continues the stored conversation once, and replaying the same history again cold-starts because the head was consumed.
+197	Other	TestCallGeminiConvChangedHistoryOrScopeStartsFresh	conversation_test.go	Automated (Go unit test)	Changing the system prompt, model, tools, tool_choice or request scope makes the next turn start a fresh upstream conversation.
+198	Other	TestCallGeminiConvFailedContinuationIsNotReused	conversation_test.go	Automated (Go unit test)	A failed continuation invalidates the consumed conversation head, so the retry starts a fresh upstream conversation.
+199	Other	TestCallGeminiConvEmptyContinuationIsNotReused	conversation_test.go	Automated (Go unit test)	An empty upstream reply on a continuation returns an error and invalidates the head, so the retry starts fresh.
+200	Other	TestGeminiConversationFingerprintNormalizesOptionalWireIDs	conversation_test.go	Automated (Go unit test)	For Gemini-format requests, tool call/result IDs that are regenerated or missing on replay still match the same conversation, while OpenAI histories keep IDs significant, and fingerprinting does not mutate the input messages.
+201	Other	TestGeminiConversationFingerprintKeepsExplicitResultAssociation	conversation_test.go	Automated (Go unit test)	For Gemini-format requests, swapping which explicit call ID a tool result belongs to produces a different conversation fingerprint.
+202	Other	TestCallGeminiConvSwitchesAccountWhenXSRFFails	conversation_test.go	Automated (Go unit test)	When an account's XSRF fetch fails, the request switches to another account and does not retry the failing account within that request.
+203	Other	TestCallGeminiConvAllAccountsUnusable	conversation_test.go	Automated (Go unit test)	When every account fails to fetch XSRF, the error reports the account as unusable (not a downgrade) and no more than maxCookieTries accounts are tried.
+204	Other	TestCallGeminiConvAppendsUnrequestedMedia	conversation_test.go	Automated (Go unit test)	Media artifacts Gemini returns unasked in a text conversation are appended to the reply as data-URL images.
+205	Other	TestParseConvIDsCandidateInWrappedPayload	conversation_test.go	Automated (Go unit test)	Conversation, response and response-candidate IDs are parsed from a wrapped Gemini payload.
+206	Other	TestAccountSync	cookie_sync_test.go	Automated (Go unit test)	Cookie sync adds, updates or leaves accounts unchanged by matching on session or label (case-insensitive), keeps /u/N accounts separate, re-enables auto-disabled accounts but not manually disabled ones, and rejects cookies without SAPISID or with an out-of-range index.
+207	Other	TestHandleAdminCookieSync	cookie_sync_test.go	Automated (Go unit test)	The admin cookie-sync endpoint accepts cookie arrays or strings, filters out non-Google cookies, reports added or updated, and returns 400 when the cookie is missing.
+208	Other	TestDumpHTTPRequestRedactsAndKeepsAllHeadersAndBody	debug_http_test.go	Automated (Go unit test)	HTTP request dumps include the request line, all headers and the body, redact cookie, authorization and API-key values, and leave the request body intact for sending.
+209	Other	TestDumpHTTPRequestSecretsFlagRevealsValues	debug_http_test.go	Automated (Go unit test)	With the secrets flag on, HTTP request dumps show cookie and authorization values unredacted.
+210	Other	TestDumpHTTPRequestBodyTruncation	debug_http_test.go	Automated (Go unit test)	HTTP request dumps truncate the body to the configured limit with a size banner, and the full body is still sent.
+211	Other	TestDumpHTTPRequestHeadersOnlyWhenBodyLimitZero	debug_http_test.go	Automated (Go unit test)	With a body limit of zero, HTTP request dumps show headers only and the body is not consumed.
+212	Other	TestDebugTransportForwardsAndDumps	debug_http_test.go	Automated (Go unit test)	The debug transport forwards the request unchanged (headers and body) to the server and writes a redacted dump.
+213	Other	TestDebugTransportLiveToggle	debug_http_test.go	Automated (Go unit test)	The debug transport respects the runtime debug toggle, starting to dump as soon as it is enabled without a rebuild.
+214	Other	TestCaptureStoresRawTextInRing	debug_http_test.go	Automated (Go unit test)	A captured request is stored in the ring buffer with correct metadata and redacted text, and listings omit the text unless the full view is requested.
+215	Other	TestRingCapacityKeepsNewest	debug_http_test.go	Automated (Go unit test)	The HTTP capture ring buffer is capped at its capacity, keeping the newest entries and evicting the oldest.
+216	Other	TestCaptureDoesNotRequireConsoleOutput	debug_http_test.go	Automated (Go unit test)	Requests are still captured to the ring buffer when console dump output is turned off.
+217	Other	TestAdminHTTPDumpAPI	debug_http_test.go	Automated (Go unit test)	The admin HTTP-dump API lists captures without text, returns full detail by ID, serves plain text for copy-all, clears on DELETE, and handles unknown IDs.
+218	Other	TestDebugTLSClientDumpsAndForwards	debug_http_test.go	Automated (Go unit test)	The debug TLS client forwards the same request and body and writes a redacted dump that omits the Header-Order pseudo-header.
+219	Other	TestDebugDisabledStillForwards	debug_http_test.go	Automated (Go unit test)	With debugging disabled, the debug TLS client still forwards requests and writes no dump.
+220	Other	TestGetTLSClientCacheKeepsDumpWrapper	debug_http_test.go	Automated (Go unit test)	A cached TLS client is still wrapped in the debug dump client, so cache hits don't skip dumping.
+221	Other	TestSetupDebugHTTPWritesFile	debug_http_test.go	Automated (Go unit test)	With a dump file path configured, HTTP request dumps are written to that file.
+222	Other	TestFetchEgressIP	egress_test.go	Automated (Go unit test)	fetchEgressIP returns the public egress IP reported by the probe endpoint, trimmed of whitespace.
+223	Other	TestProbeEgressCaches	egress_test.go	Automated (Go unit test)	probeEgress caches the detected egress IP so cachedEgress and egressDisplay return it.
+224	Other	TestEgressDisplayProxyFallback	egress_test.go	Automated (Go unit test)	egressDisplay shows the proxy host until an egress IP has been probed, then shows the cached IP.
+225	Other	TestNativeDocumentPair	file_input_test.go	Automated (Go unit test)	Inline text documents are collected as native file attachments with original name, MIME type and exact bytes, and their contents are not pasted into the text prompt.
+226	Other	TestResponsesPreservesNativeDocumentsAndMedia	file_input_test.go	Automated (Go unit test)	Responses API input_file and input_image parts are kept as native attachments and the text prompt is unchanged.
+227	Other	TestNativeDocumentValidation	file_input_test.go	Automated (Go unit test)	Invalid file inputs (missing data, bad base64, remote URLs, file IDs, path or control characters in names, empty files, bad or conflicting MIME, unencoded data URLs) are rejected rather than silently accepted.
+228	Other	TestNativeBinaryAndTextFormatsPreserveBytes	file_input_test.go	Automated (Go unit test)	Binary documents, audio, images and video keep their exact bytes and get the right MIME and kind from the filename whether sent as raw base64, a typed data URL or an octet-stream data URL; unknown types pass through unchanged.
+229	Other	TestMixedAttachmentLimits	file_input_test.go	Automated (Go unit test)	The combined attachment count limit applies across mixed file types and across messages, and the total inline byte limit is enforced.
+230	Other	TestChatInputAudio	file_input_test.go	Automated (Go unit test)	Chat input_audio parts are accepted and forwarded as audio with exact bytes, while missing, unknown-format or bad-base64 audio is rejected.
+231	Other	TestGeminiGenerateContentBinaryFile	file_input_test.go	Automated (Go unit test)	Gemini generateContent inlineData files (PDF, audio) reach upstream with the correct name, MIME, kind and bytes, and the text prompt is unchanged.
+232	Other	TestReadAPIBodyLimit	file_input_test.go	Automated (Go unit test)	API request bodies over the size limit return HTTP 413, while normal bodies are read intact.
+233	Other	TestGeminiHandlerContinuesToolHistoryWithoutCallIDs	gemini_conversation_test.go	Automated (Go unit test)	The Gemini-native handler keeps a multi-turn tool conversation on one upstream thread when the client replays function calls without IDs and switches between generateContent and streamGenerateContent, sending only new content each turn.
+234	Other	TestHTTPDumpPersistenceRoundTrip	httpdump_persist_test.go	Automated (Go unit test)	Captured requests persisted to http_dumps are reloaded into the panel ring on startup, with IDs continuing after the persisted ones.
+235	Other	TestReadBodyWithIdle_Fires	idle_timeout_test.go	Automated (Go unit test)	The idle watchdog cuts a stream that goes silent after the first frame within roughly the idle window, returning the partial data received.
+236	Other	TestReadBodyWithIdle_NoFalseTrip	idle_timeout_test.go	Automated (Go unit test)	A stream that keeps sending frames within the idle window is never cut by the idle watchdog.
+237	Other	TestReadBodyWithIdle_Disabled	idle_timeout_test.go	Automated (Go unit test)	An idle timeout of zero disables the watchdog and the full body is read.
+238	Other	TestIdleTimeoutRetrySemantics	idle_timeout_test.go	Automated (Go unit test)	An idle timeout is not treated as an upstream timeout (so retry_on_timeout=off doesn't block it) and is always retried.
+239	Other	TestTLSKeyLogKeepsClientHello	keylog_test.go	Automated (Go unit test)	Enabling the TLS key log does not change the ClientHello, and the proxied path still offers h2.
+240	Other	TestTLSKeyLogWiring	keylog_test.go	Automated (Go unit test)	The TLS key log file is written with 0600 permissions, and both the proxied stdlib client and the direct TLS client are built with the key log attached.
+241	Other	TestLogRingBuffer_AddAndCapacity	logger_test.go	Automated (Go unit test)	The log ring buffer keeps only its capacity of newest entries with increasing IDs.
+242	Other	TestLogRingBuffer_MetaParsing	logger_test.go	Automated (Go unit test)	Log lines are parsed into source tag, level (WARN/ERROR inferred from keywords, ignoring numbers that only look like status codes) and message, defaulting to general/INFO.
+243	Other	TestLogRingBuffer_Filtering	logger_test.go	Automated (Go unit test)	Log queries filter by source, level, case-insensitive text and since-ID.
+244	Other	TestHandleAdminLogs_JSONAndText	logger_test.go	Automated (Go unit test)	The admin logs endpoint returns recent entries as JSON or as plain text.
+245	Other	TestLogRingBuffer_TailClampsToCapacity	logger_test.go	Automated (Go unit test)	A log tail larger than the buffer returns every entry, and the default tail is 100.
+246	Other	TestMediaReplyImage	media_reply_test.go	Automated (Go unit test)	Image replies return refusal text as-is when no image was started, error when an image was started but not fetched (even with intro text), and append a data URL when the image is retrieved.
+247	Other	TestMediaReplyMusicNoArtifactStillErrors	media_reply_test.go	Automated (Go unit test)	Music and video requests return an error when no artifact was retrieved, even if there is text.
+248	Other	TestImageGenStarted	media_reply_test.go	Automated (Go unit test)	Image generation is detected as started from the placeholder link in the response, and refusal text is not.
+249	Other	TestApplyNoHangSlots	nohang_test.go	Automated (Go unit test)	The no-hang slot 49 is set only for the right combinations of mode, sign-in, paid tier and thinking level.
+250	Other	TestExhaustedQuotaReset	quota_reset_test.go	Automated (Go unit test)	An exhausted quota bucket (zero, null or at least 99% used) is detected from the quota payload and its reset time returned, taking the later reset when both buckets are exhausted.
+251	Other	TestMarkDowngradedUsesQuotaReset	quota_reset_test.go	Automated (Go unit test)	When quota is exhausted, a downgrade cooldown lasts until the quota reset plus a margin; otherwise the configured cooldown applies.
+252	Other	TestResponsesInputStandaloneFunctionCalls	responses_input_test.go	Automated (Go unit test)	Responses API standalone function_call, function_call_output and assistant message items become one assistant turn with Chat-style tool calls plus correctly named tool results, and the cold-start prompt keeps them all.
+253	Other	TestResponsesInputAssistantReplayGrouping	responses_input_test.go	Automated (Go unit test)	Assistant replays sent as standalone items or nested inside one message normalize to the same message with text blocks merged.
+254	Other	TestResponsesInputToolNamesAndExtraMessages	responses_input_test.go	Automated (Go unit test)	Responses input keeps every real message in order, resolves tool names from calls that come later, flattens structured tool output, and skips reasoning and unknown items without adding phantom user turns.
+255	Other	TestResponsesInputStringAndExplicitToolName	responses_input_test.go	Automated (Go unit test)	A plain string Responses input with instructions becomes system plus user messages, and an explicit tool name on a function_call_output is kept.
+256	Other	TestResponsesHandlerToolReplayContinuesConversation	responses_input_test.go	Automated (Go unit test)	The /v1/responses handler continues the same upstream conversation when tool results are replayed, sending only new results and messages without resending the system prompt, question or tool list.
+257	Other	TestResponsesRequestNamespaceIsolation	responses_input_test.go	Automated (Go unit test)	The Responses conversation namespace is a stable digest that never contains the raw credential and differs by credential, session and user.
+258	Other	TestRequestTimeoutBounds	runtime_test.go	Automated (Go unit test)	request_timeout_sec is accepted only between 5 and 1200 seconds.
+259	Other	TestClientIP	source_ip_test.go	Automated (Go unit test)	clientIP resolves the caller address per trust_proxy mode: TCP peer by default, rightmost X-Forwarded-For or X-Real-IP only from a private peer, CF-Connecting-IP under cf, and falls back to the peer on invalid headers.
+260	Other	TestDebugTransportCapturesSourceIPFromContext	source_ip_test.go	Automated (Go unit test)	The debug transport records the caller source IP from the request context on the dump entry without leaking it into upstream headers or the dump text.
+261	Other	TestAdminChatForwardsSourceIP	source_ip_test.go	Automated (Go unit test)	Admin chat forwards the panel caller's IP to the local API as X-Forwarded-For.
+262	Other	TestStrictBindingKeepsBoundProxy	strict_proxy_binding_test.go	Automated (Go unit test)	With strict proxy binding, a full or cooling bound proxy returns a bound rate-limit error instead of switching proxies, while a disabled bound proxy falls back to another.
+263	Other	TestNonStrictBindingFallsBackToOtherProxy	strict_proxy_binding_test.go	Automated (Go unit test)	Without strict binding, a full bound proxy falls back to another proxy.
+264	Other	TestStrictBoundElsewhere	strict_proxy_binding_test.go	Automated (Go unit test)	With strict binding, an account bound to one enabled proxy can't borrow another; unbound accounts, disabled bound proxies and strict mode off are not blocked.
+265	Other	TestStrictBindingSwitchesAccountNotProxy	strict_proxy_binding_test.go	Automated (Go unit test)	With strict binding, the request switches to an account bound to an available proxy rather than moving the account to another proxy, and returns a bound 429 when no such account remains.
+266	Other	TestPatchAccountProxyID	strict_proxy_binding_test.go	Automated (Go unit test)	The admin account PATCH sets, keeps or clears (0) the proxy binding, and rejects unknown proxy IDs with 400 without changing the binding.
+267	Other	TestParseTierPayload	tier_test.go	Automated (Go unit test)	The account tier is parsed from the quota payload, and an empty payload is an error.
+268	Other	TestAccountTierCachesAndRetries	tier_test.go	Automated (Go unit test)	Account tier lookups are cached per account, paid status is only true for a paid tier, failed lookups count as unknown (not paid), and no lookup is made without a cookie or XSRF token.
+269	Other	TestParseToolCallsRepairsCommonJSONSlips	tool_repair_test.go	Automated (Go unit test)	Common model JSON slips in tool calls (cite markers around or after the JSON, raw newlines or tabs in strings, invalid escapes, incomplete \u) are repaired, and valid escapes are left alone.
+270	Other	TestParseToolCallsKeepsCiteInsideString	tool_repair_test.go	Automated (Go unit test)	A [cite: N] string inside tool-call arguments is preserved rather than stripped.
+271	Other	TestParseToolCallsRepairStillRejectsBroken	tool_repair_test.go	Automated (Go unit test)	Truncated JSON, a missing tool name and genuine syntax errors in tool calls are still rejected after repair.
+272	Other	TestRepairToolJSONLeavesValidJSONUnchanged	tool_repair_test.go	Automated (Go unit test)	Already-valid JSON passes through the tool JSON repair byte for byte.
+273	Other	TestParseToolCallsDiagReportsDropReason	tool_repair_test.go	Automated (Go unit test)	Tool-call parse diagnostics report body size and error offset for syntax errors, a missing tool name or a non-object body, without echoing body content.
+274	Other	TestRequireAPIKeySetsTrace	trace_test.go	Automated (Go unit test)	Every /v1 call passing through the API-key middleware gets a 16-hex trace id in its request context.
+275	Other	TestCaptureClientCarriesTraceWhenLogClientOff	trace_test.go	Automated (Go unit test)	With log_client off, captureClient still returns the trace id but no caller data.
+276	Other	TestInsertRequestStoresTraceID	trace_test.go	Automated (Go unit test)	insertRequest round-trips the trace_id column.
+277	Other	TestHTTPDumpPersistsWithTrace	trace_test.go	Automated (Go unit test)	A captured upstream request is persisted to http_dumps with its trace id, redacted headers, raw and decoded body, and no cookie value.
+278	Other	TestHTTPDumpOmitsBodyWhenLogContentOff	trace_test.go	Automated (Go unit test)	With log_content off, http_dumps keeps the headers but stores no body, decoded body or raw text.
+279	Other	TestHTTPDumpSourceIPFollowsLogClient	trace_test.go	Automated (Go unit test)	http_dumps stores the caller source IP only when log_client is on.
+280	Other	TestRedactFormTokens	trace_test.go	Automated (Go unit test)	redactFormTokens masks the at= XSRF form token anywhere in a dump body or raw text, without touching other fields such as format=.
+281	Other	TestHTTPDumpLogMasksCredentialsEvenWithSecretsFlag	trace_test.go	Automated (Go unit test)	With --debug-http-secrets on, the research history (http_dump_log) still stores cookie values masked.
+282	Other	TestRedactDumpHeaders	trace_test.go	Automated (Go unit test)	redactDumpHeaders masks Cookie and Authorization values in a raw dump and leaves other headers and the body unchanged.
+283	Other	TestResumableUploadPreservesMIMEAndBytes	upload_mime_test.go	Automated (Go unit test)	Resumable upload sends the original filename, MIME type and byte length at start and the exact bytes at finalize, returning the upload reference.
+284	Other	TestUploadWithoutLegacyXSRF	upload_tokens_test.go	Automated (Go unit test)	Upload tokens (Push-ID and optional pctx) are fetched from the right /u/N page even when the page has no legacy XSRF token, without making legacy XSRF validation succeed.
+285	Other	TestUploadRefreshesIncompleteLegacyCache	upload_tokens_test.go	Automated (Go unit test)	A cached app-token entry missing upload parameters is refreshed once for uploads and reused afterwards, without disturbing the cached legacy XSRF token.
+286	Other	TestUploadParameterErrors	upload_tokens_test.go	Automated (Go unit test)	Fetching upload tokens fails with an error (fetch errors preserved) when the page lacks a Push-ID or returns 401, 302, 429 or a transport error.
+287	Other	TestGetXSRFRefreshAhead	xsrf_refresh_test.go	Automated (Go unit test)	A cached XSRF token older than 15 minutes is refreshed in the background exactly once while callers keep getting the old token, is replaced on success, and stays usable with refresh re-armed on failure.
