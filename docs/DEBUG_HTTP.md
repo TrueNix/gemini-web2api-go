@@ -10,7 +10,7 @@ or unexpected model/tier decisions.
 | Area | Change |
 |---|---|
 | Capture | Both transports are wrapped: stdlib `http.RoundTripper` for proxied requests and `tls_client.HttpClient.Do` for direct requests. |
-| Storage | The latest **200** captures are kept in memory (cleared on restart). Each entry stores method, URL, host, transport, egress IP, body size and the full raw text. |
+| Storage | The latest **200** captures are kept in memory (cleared on restart). Each entry stores method, URL, host, transport, exit IP, headers, body and the full raw text. |
 | Admin page | New **HTTP Dump** page: list, detail modal with Raw / URL-decoded views, per-request copy, copy-all, clear buffer, auto-refresh, and a capture on/off toggle. |
 | API | `GET /admin/api/httpdump` (list), `?id=N` (detail), `?format=text&limit=N` (copy-all), `DELETE` (clear). |
 | CLI | `--debug-http`, `--debug-http-file`, `--debug-http-secrets`, `--debug-http-body`. |
@@ -29,14 +29,16 @@ shown; for byte-exact wire capture, point a proxy slot at mitmproxy.
 
 1. Open `http://<host>:8083/admin` and sign in.
 2. Go to **HTTP Dump** in the sidebar.
-3. The table shows time, method, host, path, **Egress IP**, transport and body size. The
-   egress IP is the public address Google sees (proxy exit or your NAT address), shown as
-   a badge; use the **Filter egress IP** box for reporting.
+3. The table shows time, method, host, path, **Exit IP**, transport and body size. The exit
+   IP is the public address used to reach Google (proxy exit or your NAT address), shown as
+   a badge; use the **Filter exit IP** box for reporting.
 4. Click **View / Copy** to open the raw request. Use the **Raw / URL-decoded** tabs to
    switch between the wire form and a readable form (percent escapes and `+` resolved);
    **Copy request** copies whichever view is displayed.
 5. **Export** downloads the latest 200 entries as **CSV**, **HTML**, or **raw** text. CSV
-   and HTML include both `source_ip` (caller) and `egress_ip` (public IP Google sees).
+   includes both `source_ip` (caller) and `egress_ip` (public exit IP), plus the complete
+   captured `headers`, `body`, `body_decoded` (form-decoded prompt) and `raw` request.
+   HTML embeds the full raw request and decoded body; raw is the full dump plus metadata.
    **Copy all** copies the current buffer (up to 100 entries); **Clear buffer** empties it.
 6. The **Capture** checkbox (and Settings → data & logs → *Debug: capture upstream requests*)
    toggles capture live; no restart.
@@ -58,8 +60,9 @@ Capture is on by default. The flags only control where dumps go and how much is 
 # show Cookie / Authorization in clear (default is masked)
 ./gemini-web2api-go --debug-http-secrets
 
-# body preview size in bytes; 0 = headers only
-./gemini-web2api-go --debug-http-body 2048
+# per-request body bytes kept in memory; 0 = headers only; default 262144 (256 KiB)
+# raise it if you need larger prompts in exports (each entry can use up to this much RAM)
+./gemini-web2api-go --debug-http-body 1048576
 ```
 
 `--debug-http` also forces capture on for that run even if the panel previously stored
@@ -98,14 +101,15 @@ curl -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" \
 Exports are generated server-side and stream the full raw text for every entry. The CSV is
 spreadsheet-formula-safe; the HTML report escapes the raw request and embeds it in a
 `<details>` block; the raw export prefixes each request with
-`source_ip (caller)` / `egress_ip (Google)` metadata without altering the request itself.
+`source_ip` / `egress_ip` metadata without altering the request itself.
 
 The list response contains `items`, `total`, `capacity` and `capture` (whether capture is
 currently on). Individual items include `id`, `ts`, `time`, `transport` (`direct`/`proxy`),
 `method`, `url`, `host`, `transport`, `source_ip`, `egress_ip`, `body_total`, `body_shown`,
 `redacted`, and — for detail requests — `text`.
 
-`egress_ip` is the address **Google sees** for that request:
+`egress_ip` is the public **exit IP** used for that request (the IP Google sees on its
+side; it is your NAT or the proxy exit, not Google's address):
 
 - proxied request — the proxy's public exit IP; until it is resolved, the proxy hostname;
 - direct request — the host's public NAT address; `—` until the background probe succeeds.
@@ -120,8 +124,8 @@ stays `—` (direct) or the proxy hostname (proxied).
 follows `trust_proxy` (config.json): `""` = TCP peer, `xff` = trusted X-Real-IP / rightmost
 X-Forwarded-For from a private/loopback peer, `cf` = CF-Connecting-IP. The caller IP is
 carried only in the request context — never in an HTTP header, query parameter, or body —
-so it cannot appear on the wire. The HTTP Dump table displays the egress IP, not the caller
-IP, because the question it answers is "which address reached Google".
+so it cannot appear on the wire. The HTTP Dump table displays the exit IP, not the caller
+IP, because the question it answers is "which exit address was used for this request".
 
 ### Capture an automated request
 
@@ -159,8 +163,11 @@ This is a display-only transform; the stored dump and the API responses stay raw
 ## Limits
 
 - 200 entries, newest first; older captures roll out.
-- Body preview is capped (`--debug-http-body`, default 1024 bytes); the full body is not
-  stored.
+- Body is stored up to `--debug-http-body` (default **262144** bytes = 256 KiB); larger
+  bodies are truncated and `body_shown` is smaller than `body_total`. Raise the limit if
+  your prompts are bigger. At the maximum, the ring can use roughly 52 MB.
+- The CSV `raw` column and the raw export preserve the captured request; `body_decoded`
+  is the URL/form-decoded body for reading the prompt directly.
 - The dump reflects the request *before* the transport adds its own headers.
 - Capture adds a small per-request cost (one lock and a preview read); turn it off in
   Settings if you do not need it.

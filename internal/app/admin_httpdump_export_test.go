@@ -34,7 +34,7 @@ func TestHTTPDumpExportCSV(t *testing.T) {
 		t.Fatalf("disposition = %q", rr.Header().Get("Content-Disposition"))
 	}
 	body := rr.Body.String()
-	for _, want := range []string{"source_ip", "egress_ip", "127.0.0.1", "37.142.105.10", "gemini.google.com"} {
+	for _, want := range []string{"source_ip", "egress_ip", "127.0.0.1", "37.142.105.10", "gemini.google.com", "headers", "body_decoded", "raw", "Host: gemini.google.com"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("CSV missing %q:\n%s", want, body)
 		}
@@ -49,6 +49,26 @@ func TestHTTPDumpExportCSVFormulaSafe(t *testing.T) {
 	handleAdminHTTPDump(rr, httptest.NewRequest(http.MethodGet, "/admin/api/httpdump?format=csv", nil))
 	if !strings.Contains(rr.Body.String(), `"'=HYPERLINK`) {
 		t.Fatalf("formula not escaped:\n%s", rr.Body.String())
+	}
+}
+
+func TestSplitDumpTextAndDecodeBody(t *testing.T) {
+	text := "===== DEBUG HTTP #7 t =====\n" +
+		"POST https://gemini.google.com/x HTTP/1.1\n" +
+		"Host: gemini.google.com\n" +
+		"Content-Type: application/x-www-form-urlencoded\n\n" +
+		"-- body: 57 bytes --\n" +
+		"f.req=%5Bnull%2C%22hello+world%22%5D\n" +
+		"===== END DEBUG HTTP #7 =====\n"
+	headers, body := splitDumpText(text)
+	if !strings.Contains(headers, "Host: gemini.google.com") || strings.Contains(headers, "f.req=") {
+		t.Fatalf("headers = %q", headers)
+	}
+	if !strings.Contains(body, "f.req=%5B") {
+		t.Fatalf("body = %q", body)
+	}
+	if got := decodeDumpBody(body); !strings.Contains(got, `[null,"hello world"]`) {
+		t.Fatalf("decoded = %q", got)
 	}
 }
 
@@ -79,8 +99,8 @@ func TestHTTPDumpExportRawIncludesIPs(t *testing.T) {
 	}
 	body := rr.Body.String()
 	for _, want := range []string{
-		"source_ip (caller): 127.0.0.1",
-		"egress_ip (Google): 37.142.105.10",
+		"source_ip: 127.0.0.1",
+		"egress_ip: 37.142.105.10",
 		"--- raw request ---",
 		"POST /_/BardChatUi/data/x?q=1 HTTP/1.1",
 	} {

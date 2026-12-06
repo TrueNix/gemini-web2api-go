@@ -17,7 +17,7 @@ import (
 // available. All formats include both addresses:
 //
 //	source_ip  the caller that made the API request
-//	egress_ip  the public address Google sees (proxy exit / NAT)
+//	egress_ip  the public exit address used to reach Google (proxy exit / NAT)
 func writeHTTPDumpExport(w http.ResponseWriter, format string, items []CapturedRequest) {
 	stamp := time.Now().Format("20060102-150405")
 	switch format {
@@ -47,10 +47,12 @@ func writeHTTPDumpCSV(w io.Writer, items []CapturedRequest) error {
 	if err := cw.Write([]string{
 		"id", "timestamp", "time", "method", "host", "url", "transport",
 		"source_ip", "egress_ip", "body_total", "body_shown", "redacted",
+		"headers", "body", "body_decoded", "raw",
 	}); err != nil {
 		return err
 	}
 	for _, it := range items {
+		headers, body := splitDumpText(it.Text)
 		row := []string{
 			strconv.FormatUint(it.ID, 10),
 			csvSafe(dumpTimestamp(it.TS)),
@@ -64,12 +66,63 @@ func writeHTTPDumpCSV(w io.Writer, items []CapturedRequest) error {
 			strconv.FormatInt(it.BodyTotal, 10),
 			strconv.Itoa(it.BodyShown),
 			strconv.FormatBool(it.Redacted),
+			csvSafe(headers),
+			csvSafe(body),
+			csvSafe(decodeDumpBody(body)),
+			csvSafe(it.Text),
 		}
 		if err := cw.Write(row); err != nil {
 			return err
 		}
 	}
 	return cw.Error()
+}
+
+// splitDumpText separates the captured header block from the body preview. The
+// dump format is: debug line, request line, headers, blank line, body marker/body, END.
+func splitDumpText(text string) (headers, body string) {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	i := 0
+	for i < len(lines) && !strings.HasPrefix(lines[i], "===== DEBUG HTTP") {
+		i++
+	}
+	if i < len(lines) {
+		i++ // debug line
+	}
+	if i < len(lines) {
+		i++ // request line
+	}
+	var h []string
+	for ; i < len(lines); i++ {
+		if lines[i] == "" {
+			i++
+			break
+		}
+		h = append(h, lines[i])
+	}
+	var b []string
+	for ; i < len(lines); i++ {
+		if strings.HasPrefix(lines[i], "===== END DEBUG HTTP") {
+			break
+		}
+		if strings.HasPrefix(lines[i], "-- body:") {
+			continue
+		}
+		b = append(b, lines[i])
+	}
+	return strings.Join(h, "\n"), strings.TrimSuffix(strings.Join(b, "\n"), "\n")
+}
+
+// decodeDumpBody makes a form-encoded body inspectable (percent escapes and +).
+// If the body is not valid form encoding, return it unchanged.
+func decodeDumpBody(body string) string {
+	if body == "" {
+		return ""
+	}
+	if v, err := url.QueryUnescape(body); err == nil {
+		return v
+	}
+	return body
 }
 
 // csvSafe prevents a spreadsheet from evaluating a captured value as a formula.
@@ -101,7 +154,7 @@ func writeHTTPDumpHTML(w io.Writer, items []CapturedRequest) error {
 	b.WriteString(`<h1>HTTP Dump</h1>`)
 	b.WriteString(fmt.Sprintf(`<p class="meta">%d captured requests · generated %s · newest first</p>`,
 		len(items), html.EscapeString(time.Now().Format(time.RFC3339))))
-	b.WriteString(`<table><thead><tr><th>Time</th><th>Method</th><th>Host</th><th>Path</th><th>Source IP (caller)</th><th>Egress IP (Google)</th><th>Transport</th><th>Body</th><th>Request</th></tr></thead><tbody>`)
+	b.WriteString(`<table><thead><tr><th>Time</th><th>Method</th><th>Host</th><th>Path</th><th>Source IP</th><th>Exit IP</th><th>Transport</th><th>Body</th><th>Request</th></tr></thead><tbody>`)
 	for _, it := range items {
 		b.WriteString(`<tr>`)
 		b.WriteString(`<td>` + html.EscapeString(dumpTimestampOr(it.TS, it.Time)) + `</td>`)
@@ -112,7 +165,12 @@ func writeHTTPDumpHTML(w io.Writer, items []CapturedRequest) error {
 		b.WriteString(`<td>` + ipBadgeHTML(it.EgressIP) + `</td>`)
 		b.WriteString(`<td>` + html.EscapeString(it.Transport) + `</td>`)
 		b.WriteString(`<td>` + strconv.FormatInt(it.BodyTotal, 10) + `B</td>`)
-		b.WriteString(`<td><details><summary>Raw</summary><pre>` + html.EscapeString(it.Text) + `</pre></details></td>`)
+		_, body := splitDumpText(it.Text)
+		b.WriteString(`<td><details><summary>Raw request</summary><pre>` + html.EscapeString(it.Text) + `</pre></details>`)
+		if decoded := decodeDumpBody(body); decoded != "" && decoded != body {
+			b.WriteString(`<details><summary>Decoded body</summary><pre>` + html.EscapeString(decoded) + `</pre></details>`)
+		}
+		b.WriteString(`</td>`)
 		b.WriteString(`</tr>`)
 	}
 	b.WriteString(`</tbody></table></body></html>`)
@@ -159,8 +217,8 @@ func writeHTTPDumpRaw(w io.Writer, items []CapturedRequest) error {
 	for _, it := range items {
 		b.WriteString(fmt.Sprintf("===== HTTP #%d %s =====\n", it.ID, dumpTimestampOr(it.TS, it.Time)))
 		b.WriteString("transport: " + it.Transport + "\n")
-		b.WriteString("source_ip (caller): " + it.SourceIP + "\n")
-		b.WriteString("egress_ip (Google): " + it.EgressIP + "\n")
+		b.WriteString("source_ip: " + it.SourceIP + "\n")
+		b.WriteString("egress_ip: " + it.EgressIP + "\n")
 		b.WriteString(fmt.Sprintf("body: %d bytes (shown %d), redacted: %t\n", it.BodyTotal, it.BodyShown, it.Redacted))
 		b.WriteString("--- raw request ---\n")
 		b.WriteString(it.Text)

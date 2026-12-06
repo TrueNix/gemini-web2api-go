@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const Version = "4.39.0"
+const Version = "4.40.0"
 
 func writeJSON(w http.ResponseWriter, status int, data interface{}) {
 	body, _ := json.Marshal(data)

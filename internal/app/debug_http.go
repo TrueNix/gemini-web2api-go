@@ -40,9 +40,9 @@ import (
 // mitmproxy on the proxy leg.
 
 const (
-	defaultDebugHTTPBodyLimit = 1024
-	// 200 entries x (~3 KB headers + 1 KB body preview) ~= 1 MB of memory: enough
-	// history without bloating a long-running process. Cleared on restart.
+	defaultDebugHTTPBodyLimit = 262144
+	// 200 entries x (256 KiB body cap + ~3 KB headers) ~= 52 MB worst case; typical
+	// prompts are a few KB, so the real footprint stays far lower. Cleared on restart.
 	debugHTTPRingCapacity = 200
 )
 

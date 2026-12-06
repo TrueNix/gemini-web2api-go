@@ -2,6 +2,19 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 4.40.0
+
+### Added
+
+- **Full-detail HTTP Dump exports.** CSV now includes the captured `headers`, raw
+  `body`, form-decoded `body_decoded` (the actual prompt), and the complete `raw`
+  request, alongside the metadata and both IP columns. HTML embeds the raw request
+  plus a decoded-body block.
+- **Default captured body raised to 256 KiB** (was 1 KiB), so normal prompts are no
+  longer truncated in the dump or exports. `--debug-http-body` still controls the cap.
+- The exit-IP display/filter is labelled **Exit IP** rather than "Egress IP (Google)";
+  it is the local NAT or proxy exit address, not Google's address.
+
 ## 4.39.0
 
 ### Added
