@@ -2,6 +2,18 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 4.41.0
+
+### Changed
+
+- **Version & updates now points at the fork**, `TrueNix/gemini-web2api-go`, for the
+  release check, Repository, Releases, Changelog, Issues and Star links. The original
+  author is still credited on the About page.
+- **Source updates without downloading a release binary.** `make build` and
+  `make update BINARY=/path/to/gemini-web2api-go` rebuild from the current checkout,
+  reusing the Go module cache and atomically replacing the binary. The update card shows
+  the command alongside the per-platform release links.
+
 ## 4.40.0
 
 ### Added

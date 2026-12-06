@@ -976,6 +976,7 @@ const pages = {
             <table class="kv" style="margin-bottom:14px;">
               <tbody>
                 <tr><td>Author</td><td><a class="link" href="https://github.com/zexadev" target="_blank" rel="noopener">Zexa</a> <span class="muted">@zexadev</span></td></tr>
+                <tr><td>Fork</td><td><a class="link" href="https://github.com/TrueNix" target="_blank" rel="noopener">TrueNix</a> <span class="muted">@TrueNix</span></td></tr>
               </tbody>
             </table>
             <div class="about-links">
@@ -2700,7 +2701,7 @@ async function doLogin() {
 // anonymous 60/hour, so a successful result is cached for 6 hours; failures aren't cached, retried the next time the panel is opened.
 // No one-click self-update: a Docker deployment loses files swapped inside the container on restart, and Windows can't overwrite a running exe,
 // so it only gives ready-made commands and download links per deployment method.
-const REPO = 'zexadev/gemini-web2api-go';
+const REPO = 'TrueNix/gemini-web2api-go';
 const REPO_URL = 'https://github.com/' + REPO;
 const UPD_TTL_MS = 6 * 3600 * 1000;
 let CURRENT_VERSION = '';
@@ -2833,6 +2834,12 @@ function renderUpdate() {
         ${bins.map(a => `<li><a class="link" href="${escapeHtml(a.url)}" target="_blank" rel="noopener">${escapeHtml(a.name)}</a></li>`).join('')}
         ${sums ? `<li><a class="link" href="${escapeHtml(sums.url)}" target="_blank" rel="noopener">${escapeHtml(sums.name)}</a> <span class="muted">· <span>checksums</span></span></li>` : ''}
       </ul>
+      <div class="label" style="margin-top:14px;">From source (no binary download)</div>
+      <p class="hint" style="margin-bottom:6px;">In a git checkout with Go installed, pull and rebuild in place. The Go module cache is reused, so only the changed source is fetched:</p>
+      <div class="row cmd-row">
+        <code>git pull --ff-only &amp;&amp; make update BINARY=/path/to/gemini-web2api-go</code>
+        <button class="btn muted" onclick="copyText('git pull --ff-only && make update BINARY=/path/to/gemini-web2api-go')">Copy</button>
+      </div>
       <div style="margin-top:14px;">
         <a class="btn" href="${escapeHtml(c.url || REPO_URL + '/releases')}" target="_blank" rel="noopener">View on GitHub</a>
       </div>

@@ -1,3 +1,24 @@
+BINARY ?= gemini-web2api-go
+
+.PHONY: build update
+
+# Build the binary from the current checkout.
+build:
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$(BINARY)" .
+
+# Update from source without downloading a release binary: fast-forward the
+# checkout, rebuild, and atomically replace BINARY. The Go module cache is reused.
+# Usage: make update BINARY=/path/to/gemini-web2api-go
+update:
+	git pull --ff-only
+	@tmp="$(BINARY).new.$$$$"; \
+	trap 'rm -f "$$tmp"' EXIT; \
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$$tmp" . && \
+	chmod 755 "$$tmp" && \
+	mv -f "$$tmp" "$(BINARY)" && \
+	trap - EXIT && \
+	echo "updated $(BINARY); restart the running process"
+
 .PHONY: test-docs test-docs-check
 
 # Regenerate the test inventory (docs/TESTS.md + docs/tests.tsv) from the Go suite.

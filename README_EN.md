@@ -24,6 +24,7 @@ Turn the Google Gemini web app into an OpenAI-compatible API, with a native Gemi
 - [What this is](#what-this-is)
 - [Features](#features)
 - [Quick start](#quick-start)
+- [Updating](#updating)
 - [Connecting clients](#connecting-clients)
 - [Gemini native API](#gemini-native-api)
 - [MCP tools](#mcp-tools)
@@ -225,6 +226,42 @@ curl.exe --% http://127.0.0.1:8083/v1/chat/completions -H "Content-Type: applica
 ```
 
 > Got it running? A ⭐ helps: GitHub topic pages rank by stars, and that is how most people find this project. Issues and ideas are welcome, and if you have improved something in a fork, send it back as a PR.
+
+## Updating
+
+The **Version & updates** card in the admin panel checks
+[`TrueNix/gemini-web2api-go`](https://github.com/TrueNix/gemini-web2api-go/releases)
+directly from the browser.
+
+### Docker
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+### Prebuilt binary
+
+Download only the asset for your OS/arch from
+[Releases](https://github.com/TrueNix/gemini-web2api-go/releases), verify it against
+`SHA256SUMS.txt`, replace the old file and restart. `data/` is untouched.
+
+### From source (no binary download)
+
+In a git checkout with Go installed:
+
+```bash
+git pull --ff-only
+make update BINARY=/path/to/gemini-web2api-go
+```
+
+`make update` rebuilds from source and atomically replaces the binary; Go's module cache is
+reused, so only the changed source is fetched. Restart the process afterwards. On Windows,
+stop the service before replacing a running `.exe`. `make build` builds to
+`./gemini-web2api-go` without updating first.
+
+There is no automatic in-process self-update: a Docker swap disappears on restart, and a
+running Windows executable cannot be replaced safely. The panel only reports versions and
+gives the commands above.
 
 ## Connecting clients
 
