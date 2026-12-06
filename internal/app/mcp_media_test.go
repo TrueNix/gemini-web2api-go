@@ -39,7 +39,7 @@ func TestMCPMediaToolNeedsPrompt(t *testing.T) {
 	}
 }
 
-// 产物按 mime 映射成 MCP 原生内容类型；没有对应类型的走 embedded resource。
+// Artifacts are mapped by mime to MCP native content types; those with no corresponding type go through an embedded resource.
 func TestMCPMediaContent(t *testing.T) {
 	cases := map[string]string{"image/png": "image", "audio/mpeg": "audio", "video/mp4": "resource"}
 	for mime, want := range cases {
@@ -73,13 +73,13 @@ func TestMCPVideoTools(t *testing.T) {
 
 	putVideoJob(&videoJob{ID: "video_mcp1", Object: "video", Model: "gemini-video", Status: "completed",
 		CreatedAt: time.Now().Unix(), mp4: []byte("mp4"), mime: "video/mp4"})
-	// 不要视频时只回状态文本
+	// When the video is not requested, return only the status text
 	m = mcpCall(t, "tools/call", map[string]any{"name": "get_video_status", "arguments": map[string]any{"id": "video_mcp1"}})
 	content := m["content"].([]interface{})
 	if len(content) != 1 || !strings.Contains(content[0].(map[string]interface{})["text"].(string), `"status":"completed"`) {
 		t.Fatalf("status only: %v", m)
 	}
-	// include_video=true 时附上 MP4
+	// When include_video=true, attach the MP4
 	m = mcpCall(t, "tools/call", map[string]any{"name": "get_video_status", "arguments": map[string]any{"id": "video_mcp1", "include_video": true}})
 	content = m["content"].([]interface{})
 	if len(content) != 2 || content[1].(map[string]interface{})["type"] != "resource" {

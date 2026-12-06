@@ -2,49 +2,49 @@ package app
 
 import "testing"
 
-// 面板的填空模板要能跟原始 cookie 串一样入池。
-// 判据是"填进去什么，拼出来就是什么"——归一化错了的话池子里存的是一整段 JSON，
-// SAPISID 提取和后续请求全错。
+// The panel's fill-in template must enter the pool the same way a raw cookie string does.
+// The criterion is "what you fill in is what gets assembled" — if normalization is wrong, the pool stores a whole
+// chunk of JSON, and SAPISID extraction and subsequent requests all go wrong.
 func TestNormalizeCookieForms(t *testing.T) {
 	want := "SID=a; HSID=b; SSID=c; APISID=d; SAPISID=e; __Secure-1PSID=f; __Secure-1PSIDTS=g"
 
 	cases := []struct{ name, in, want string }{
-		{"原始串原样通过", want, want},
+		{"raw string passes through as is", want, want},
 		{
-			"填好的 JSON 模板",
+			"filled-in JSON template",
 			`{"SID":"a","HSID":"b","SSID":"c","APISID":"d","SAPISID":"e",
 			  "__Secure-1PSID":"f","__Secure-1PSIDTS":"g"}`,
 			want,
 		},
 		{
-			// JSON 的键顺序不该影响结果，否则同一份 cookie 会因为粘贴顺序不同
-			// 被当成两个不同账号，去重就失效了
-			"模板字段顺序打乱",
+			// JSON key order shouldn't affect the result, otherwise the same cookie would be treated as two
+			// different accounts because of a different paste order, and dedup would break
+			"template fields in scrambled order",
 			`{"SAPISID":"e","__Secure-1PSIDTS":"g","HSID":"b","SID":"a",
 			  "__Secure-1PSID":"f","APISID":"d","SSID":"c"}`,
 			want,
 		},
 		{
-			"留空的项自动跳过",
+			"blank entries are skipped automatically",
 			`{"SID":"a","HSID":"","SSID":"  ","SAPISID":"e"}`,
 			"SID=a; SAPISID=e",
 		},
 		{
-			// 用户从 DevTools 多复制几个进来不能丢，附在模板字段后面按名字排序
-			"模板外的字段保留",
+			// extras the user copies in from DevTools mustn't be dropped; append them after the template fields, sorted by name
+			"fields outside the template are kept",
 			`{"SID":"a","SAPISID":"e","NID":"z","AEC":"y"}`,
 			"SID=a; SAPISID=e; AEC=y; NID=z",
 		},
-		{"旧单 cookie 的 JSON 形态", `{"cookie":"SID=a; SAPISID=e","sapisid":"e"}`, "SID=a; SAPISID=e"},
+		{"JSON form of an old single cookie", `{"cookie":"SID=a; SAPISID=e","sapisid":"e"}`, "SID=a; SAPISID=e"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got, ok := normalizeCookie(c.in, "test")
 			if !ok {
-				t.Fatal("解析失败")
+				t.Fatal("parse failed")
 			}
 			if got != c.want {
-				t.Errorf("得到 %q\n期望 %q", got, c.want)
+				t.Errorf("got %q\nwant %q", got, c.want)
 			}
 		})
 	}
@@ -102,14 +102,14 @@ func TestAccountAddRejectsBlankTemplate(t *testing.T) {
 	resetSeedState(t)
 	blank := `{"SID":"","HSID":"","SSID":"","APISID":"","SAPISID":"","__Secure-1PSID":"","__Secure-1PSIDTS":""}`
 	if _, err := accountAdd("空模板", blank, ""); err == nil {
-		t.Fatal("空模板被放进池子了")
+		t.Fatal("a blank template got put into the pool")
 	}
 	if n := len(accountList()); n != 0 {
-		t.Errorf("池子里多了 %d 条", n)
+		t.Errorf("pool has %d extra entries", n)
 	}
 }
 
-// 填好的模板要真能入池，且存进去的是拼好的裸串不是 JSON。
+// A filled-in template must actually enter the pool, and what's stored is the assembled raw string, not JSON.
 func TestAccountAddAcceptsTemplate(t *testing.T) {
 	resetSeedState(t)
 	filled := `{"SID":"a","HSID":"b","SSID":"c","APISID":"d","SAPISID":"e","__Secure-1PSID":"f","__Secure-1PSIDTS":""}`
@@ -118,20 +118,20 @@ func TestAccountAddAcceptsTemplate(t *testing.T) {
 	}
 	list := accountList()
 	if len(list) != 1 {
-		t.Fatalf("应有 1 条，实际 %d", len(list))
+		t.Fatalf("should have 1 entry, actually %d", len(list))
 	}
 	want := "SID=a; HSID=b; SSID=c; APISID=d; SAPISID=e; __Secure-1PSID=f"
 	if list[0].Cookie != want {
-		t.Errorf("存进去的是 %q\n期望 %q", list[0].Cookie, want)
+		t.Errorf("stored %q\nwant %q", list[0].Cookie, want)
 	}
 	if extractSAPISID(list[0].Cookie) != "e" {
-		t.Error("入池后取不出 SAPISID")
+		t.Error("can't extract SAPISID after entering the pool")
 	}
 }
 
-// 从 DevTools 复制出来的串不一定带空格。按 "; " 切的话整段会被当成一个键，
-// 于是 SAPISID 取不到值、不发 Authorization 头、请求被上游当匿名处理，
-// 而用户看到的是"成功了"——又一个静默降级。
+// A string copied out of DevTools doesn't necessarily have spaces. Splitting on "; " would treat the whole thing as
+// one key, so SAPISID gets no value, no Authorization header is sent, the request is treated as anonymous upstream,
+// and the user sees "success" — another silent downgrade.
 func TestCookiePairsWithoutSpaces(t *testing.T) {
 	for _, in := range []string{
 		"SID=a; SAPISID=b; HSID=c",
@@ -140,25 +140,25 @@ func TestCookiePairsWithoutSpaces(t *testing.T) {
 		"SID=a;\nSAPISID=b;\nHSID=c",
 	} {
 		if got := extractSAPISID(in); got != "b" {
-			t.Errorf("extractSAPISID(%q) = %q，期望 \"b\"", in, got)
+			t.Errorf("extractSAPISID(%q) = %q, want \"b\"", in, got)
 		}
 		if n := len(cookieNames(in)); n != 3 {
-			t.Errorf("cookieNames(%q) 数出 %d 项，期望 3", in, n)
+			t.Errorf("cookieNames(%q) counted %d entries, want 3", in, n)
 		}
 	}
-	// 值里带 '='（base64 补位）只能在第一个等号处切
+	// a value containing '=' (base64 padding) may only be split at the first equals sign
 	if got := extractSAPISID("SAPISID=ab==; SID=x"); got != "ab==" {
-		t.Errorf("值里的等号被切坏了: %q", got)
+		t.Errorf("the equals sign in the value got split wrong: %q", got)
 	}
 }
 
-// 没空格的串以前能通过 accountAdd 的字符串包含判断，存进去却是废的。
+// A string without spaces used to pass accountAdd's substring check but was stored broken.
 func TestAccountAddAcceptsNoSpaceCookie(t *testing.T) {
 	resetSeedState(t)
 	if _, err := accountAdd("无空格", "SID=a;SAPISID=b;__Secure-1PSID=c", ""); err != nil {
-		t.Fatalf("没空格的串应该能入池: %v", err)
+		t.Fatalf("a string without spaces should be able to enter the pool: %v", err)
 	}
 	if extractSAPISID(accountList()[0].Cookie) != "b" {
-		t.Error("入池后取不出 SAPISID")
+		t.Error("can't extract SAPISID after entering the pool")
 	}
 }

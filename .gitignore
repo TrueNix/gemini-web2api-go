@@ -15,13 +15,18 @@ tmp_*
 # ─── Docker ───────────────
 .env
 
-# ─── IDE ──────────────────
+# ─── IDE / OS ─────────────
 .vscode/
 .idea/
+.DS_Store
+
+# ─── Python (docs tooling) ─
+__pycache__/
+*.pyc
 
 # ─── Go cache ─────────────
 vendor/
 *.exe~
 
-# ─── 本地工程笔记（给 Claude 跨会话续接，不入库不分发）──
+# --- Local project notes (for Claude cross-session continuity; not committed, not distributed) ---
 docs/local/

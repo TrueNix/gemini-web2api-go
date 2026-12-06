@@ -8,10 +8,10 @@ import (
 	"github.com/pkoukk/tiktoken-go"
 )
 
-// tiktoken cl100k_base — GPT-4 BPE。Gemini 真 tokenizer Google 没公开，
-// 但 BPE 层面规则相近，对中英混合都比 chars/4 准确得多（实测中文偏差 ±20% 内）。
+// tiktoken cl100k_base — GPT-4 BPE. Google has not published Gemini's real tokenizer, but at the
+// BPE level the rules are similar, far more accurate than chars/4 for mixed Chinese/English (within ±20% deviation for Chinese in practice).
 //
-// 加载一次到内存（~5MB），后续 Encode 每次 ~微秒级。
+// Loaded into memory once (~5MB), with each subsequent Encode in the microsecond range.
 var (
 	tokenizer     *tiktoken.Tiktoken
 	tokenizerOnce sync.Once
@@ -20,9 +20,9 @@ var (
 
 func initTokenizer() {
 	tokenizerOnce.Do(func() {
-		// tiktoken-go 第一次加载会从远端下 cl100k_base.tiktoken (~3MB)，
-		// 缓存到 ${TIKTOKEN_CACHE_DIR} 或 ${HOME}/.cache/tiktoken。
-		// docker 镜像里建议预先 docker build 时缓存。
+		// On first load tiktoken-go downloads cl100k_base.tiktoken (~3MB) from a remote,
+		// caching it to ${TIKTOKEN_CACHE_DIR} or ${HOME}/.cache/tiktoken.
+		// In a docker image it is recommended to cache it ahead of time at docker build.
 		t, err := tiktoken.GetEncoding("cl100k_base")
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "[tokenizer] init failed (will fall back to chars/4): %v\n", err)
@@ -33,8 +33,8 @@ func initTokenizer() {
 	})
 }
 
-// countTokens 返回文本的近似 token 数。
-// tokenizer 加载失败时退回到 chars/4 估算。
+// countTokens returns the approximate token count of the text.
+// Falls back to the chars/4 estimate when the tokenizer failed to load.
 func countTokens(s string) int {
 	if !tokenizerOK || tokenizer == nil {
 		return len(s) / 4

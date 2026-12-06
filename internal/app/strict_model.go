@@ -12,13 +12,13 @@ import (
 	"time"
 )
 
-// ModelDowngradedError 表示 strict_model 开着时上游把请求静默降级了。
-// 它不是上游故障：同一个号重试只会再降级一次，所以重试循环见到它直接停。
+// ModelDowngradedError means that, with strict_model on, the upstream silently downgraded the request.
+// It isn't an upstream failure: retrying on the same account only downgrades again, so the retry loop stops as soon as it sees this.
 type ModelDowngradedError struct {
-	Requested string // 请求模型的显示名（ModelConfig.Upstream）
-	Reported  string // 服务端自报实际用的
-	AccountID int64  // 被降级的号，0 = 匿名
-	// RetryAfter 是全池都在冷却时最早那个号解冻还要多久，0 = 不知道。
+	Requested string // display name of the requested model (ModelConfig.Upstream)
+	Reported  string // what the server reported it actually used
+	AccountID int64  // the downgraded account, 0 = anonymous
+	// RetryAfter is how long until the earliest account thaws when the whole pool is cooling down, 0 = unknown.
 	RetryAfter time.Duration
 }
 
@@ -31,8 +31,9 @@ func (e *ModelDowngradedError) Error() string {
 		"(account quota for this model is likely exhausted; strict_model is on)", e.Requested, e.Reported)
 }
 
-// 被降级的号按（账号, 模型）冷却：额度按档位算，Argon 用完了 Flash 照样能用，
-// 所以不能把整个号停掉。只放内存——重启后每个号最多再被降级一次就重新记上。
+// A downgraded account cools down per (account, model): quota is per tier, so once Argon is used up Flash
+// still works, and we can't disable the whole account. Kept in memory only — after a restart each account
+// gets re-recorded after at most one more downgrade.
 type downgradeKey struct {
 	accountID int64
 	model     string // ModelConfig.Upstream
@@ -80,7 +81,7 @@ func markDowngraded(accountID int64, mc ModelConfig) {
 	}()
 }
 
-// coolingAccounts 返回正在为 mc 冷却的号，以及其中最早那个还要多久解冻。顺手清掉过期项。
+// coolingAccounts returns the accounts currently cooling down for mc, plus how long until the earliest one thaws. It also clears expired entries.
 func coolingAccounts(mc ModelConfig) (map[int64]bool, time.Duration) {
 	out := map[int64]bool{}
 	var soonest time.Duration
@@ -104,11 +105,12 @@ func coolingAccounts(mc ModelConfig) (map[int64]bool, time.Duration) {
 	return out, soonest
 }
 
-// pickAccountForModel 挑号，跳过 exclude（本次请求里已经被降级过的）和正在为 mc 冷却的号。
-// 返回的 skip 是两者合集，换号重取时要接着用它。
+// pickAccountForModel picks an account, skipping exclude (those already downgraded in this request) and
+// accounts currently cooling down for mc. The returned skip is the union of both; keep using it when re-picking.
 //
-// 池里有号但全被跳过时报 *ModelDowngradedError，而不是返回 nil 让请求退成匿名：
-// 匿名对登录模型同样是降级，那正是开 strict_model 想避免的。
+// When the pool has accounts but all are skipped, it reports *ModelDowngradedError rather than returning nil
+// and letting the request fall back to anonymous: anonymous is equally a downgrade for a logged-in model, which
+// is exactly what turning on strict_model is meant to avoid.
 func pickAccountForModel(mc ModelConfig, exclude map[int64]bool) (*CookieAccount, map[int64]bool, error) {
 	skip := map[int64]bool{}
 	for id := range exclude {
@@ -131,8 +133,9 @@ func pickAccountForModel(mc ModelConfig, exclude map[int64]bool) (*CookieAccount
 	return nil, skip, nil
 }
 
-// retryOnAnotherAccount 判断一次降级要不要换号重来，要的话先把这个号记进冷却和 exclude。
-// 匿名降级没号可换；已经吐过内容的不能重来（客户端会收到两遍）。
+// retryOnAnotherAccount decides whether a downgrade should be retried on another account, and if so first records
+// this account into the cooldown and exclude sets.
+// An anonymous downgrade has no account to switch to; one that has already emitted content can't be retried (the client would receive it twice).
 func retryOnAnotherAccount(res *StreamResult, err error, mc ModelConfig, exclude map[int64]bool) bool {
 	var mde *ModelDowngradedError
 	if !errors.As(err, &mde) || mde.AccountID == 0 {
@@ -140,12 +143,12 @@ func retryOnAnotherAccount(res *StreamResult, err error, mc ModelConfig, exclude
 	}
 	markDowngraded(mde.AccountID, mc)
 	exclude[mde.AccountID] = true
-	logf("[strict_model] 账号 #%d 在 %s 上被降级成 %s", mde.AccountID, mc.Upstream, mde.Reported)
+	logf("[strict_model] account #%d on %s was downgraded to %s", mde.AccountID, mc.Upstream, mde.Reported)
 	return res == nil || (res.Emitted == "" && res.EmittedReasoning == "")
 }
 
-// writeModelDowngraded 回 429 insufficient_quota：跟 OpenAI 额度用完同一个形状，
-// agent 客户端本来就会把它当「换号 / 等一会」处理，而不是当成功。
+// writeModelDowngraded returns 429 insufficient_quota: the same shape as OpenAI's quota-exhausted error,
+// which agent clients already treat as "switch account / wait a bit" rather than success.
 func writeModelDowngraded(w http.ResponseWriter, e *ModelDowngradedError) {
 	if e.RetryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(e.RetryAfter.Seconds()))))
@@ -157,9 +160,11 @@ func writeModelDowngraded(w http.ResponseWriter, e *ModelDowngradedError) {
 	}})
 }
 
-// strictLineCheck 返回逐行检查降级的函数；开关关着或模型没登记 Upstream 时返回 nil。
-// 每行先过它再转发正文：显示名跟第一段正文在同一行或更早出现（2026-10-24 实测
-// 逐行看过），所以先查再发就能在第一个字出去之前掐断。
+// strictLineCheck returns a function that checks each line for a downgrade; it returns nil when the switch is off
+// or the model has no Upstream registered.
+// Each line passes through it before the body is forwarded: the display name appears on the same line as the first
+// chunk of body text or earlier (verified line by line in testing on 2026-10-24), so checking before sending lets us
+// cut off before the first character goes out.
 func strictLineCheck(mc ModelConfig, accountID func() int64) func(line string) error {
 	if !rtCfg().StrictModel || mc.Upstream == "" {
 		return nil
@@ -172,24 +177,25 @@ func strictLineCheck(mc ModelConfig, accountID func() int64) func(line string) e
 	}
 }
 
-// modelNameFoldRe 把字母数字和点以外的东西都折成空格：连字符、全角后缀（"扩展"）
-// 一并抹掉，"3.5 Flash-Lite" 和 "3.5 flash lite" 才比得上。
+// modelNameFoldRe folds everything other than alphanumerics and dots into a space: hyphens and full-width
+// suffixes ("扩展") are wiped out alike, so that "3.5 Flash-Lite" and "3.5 flash lite" compare equal.
 var modelNameFoldRe = regexp.MustCompile(`[^a-z0-9.]+`)
 
 func foldModelName(s string) string {
 	return strings.TrimSpace(modelNameFoldRe.ReplaceAllString(strings.ToLower(s), " "))
 }
 
-// modelDowngraded 判断服务端自报的显示名是不是请求的那个模型。
+// modelDowngraded decides whether the display name the server reports is the model that was requested.
 //
-// 按「整词前缀」比：思考档会在名字后面挂后缀（"3.1 Pro High"、"3.6 Flash 扩展"），
-// 后缀改过名（扩展 → High），所以只认前缀；但必须断在词边界，否则 "3.5 Flash" 会
-// 把 "3.5 Flash-Lite" 当成自己。
+// Compared as a "whole-word prefix": the thinking tier appends a suffix to the name ("3.1 Pro High", "3.6 Flash 扩展"),
+// and the suffix has been renamed (扩展 -> High), so only the prefix is recognized; but it must break on a word
+// boundary, otherwise "3.5 Flash" would treat "3.5 Flash-Lite" as itself.
 //
-// 看不见就不判：没自报（reported 为空）或模型没登记 Upstream 一律当没降级——
-// 误报会让开了开关的人白白丢请求，比漏判更伤。
-// 已确认的原地改名可由 UpstreamAliases 放行（旧 Flash → Hydrogen）；显式 Hydrogen
-// 条目没有旧名别名，因此返回 3.8 Flash 时仍会报降级。
+// If it can't be seen, don't judge: no self-report (reported empty) or a model with no Upstream registered always
+// counts as not downgraded — a false positive makes users who turned the switch on lose requests for nothing, which
+// is worse than a miss.
+// A confirmed in-place rename can be allowed through by UpstreamAliases (old Flash -> Hydrogen); an explicit Hydrogen
+// entry has no old-name alias, so returning 3.8 Flash still reports a downgrade.
 func modelDowngraded(mc ModelConfig, reported string) bool {
 	want := foldModelName(mc.Upstream)
 	got := foldModelName(reported)
@@ -209,4 +215,33 @@ func modelDowngraded(mc ModelConfig, reported string) bool {
 		}
 	}
 	return true
+}
+
+// classifyDowngrade is the three-way version recorded per request, independent of the strict_model
+// switch: "" when it can't be judged (no self-report, unknown model, or no Upstream registered),
+// "ok" when the served model matches what was requested, "rename" when it matches a confirmed
+// upstream rename (UpstreamAliases), and "downgrade" when the server silently served something else
+// (classically 3.5 Flash-Lite when quota is spent). Uses the same folding as modelDowngraded.
+func classifyDowngrade(modelName, reported string) string {
+	if reported == "" {
+		return ""
+	}
+	_, mc, err := resolveModel(modelName)
+	if err != nil || mc.Upstream == "" {
+		return ""
+	}
+	want := foldModelName(mc.Upstream)
+	got := foldModelName(reported)
+	if want == "" || got == "" {
+		return ""
+	}
+	if got == want || strings.HasPrefix(got, want+" ") {
+		return "ok"
+	}
+	for _, alias := range mc.UpstreamAliases {
+		if name := foldModelName(alias); name != "" && (got == name || strings.HasPrefix(got, name+" ")) {
+			return "rename"
+		}
+	}
+	return "downgrade"
 }

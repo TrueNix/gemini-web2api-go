@@ -14,39 +14,42 @@ import (
 	fhttp "github.com/bogdanfinn/fhttp"
 )
 
-// 会话保活。同一条 POST /RotateCookies 有两种 payload，刷的不是同一族 cookie：
+// Session keep-alive. The same POST /RotateCookies takes two payloads, each refreshing a different
+// family of cookies:
 //
-//  1. 哨兵 `[000,"-0000000000000000000"]`：无条件换发 `__Secure-1PSIDTS` /
-//     `__Secure-3PSIDTS`。这是登录态真正的短命票（约 30 分钟），不刷就会被
-//     当匿名。payload 必须是这串 JSPB（前导零合法、严格 JSON 非法），
-//     json.Marshal 会变成 `[0,"…"]`，服务端不认。
+//  1. Sentinel `[000,"-0000000000000000000"]`: unconditionally reissues `__Secure-1PSIDTS` /
+//     `__Secure-3PSIDTS`. These are the signed-in state's truly short-lived tickets (~30 minutes);
+//     without refreshing you get treated as anonymous. The payload must be this JSPB string
+//     (leading zeros are valid, strict JSON is not); json.Marshal would turn it into `[0,"…"]`,
+//     which the server rejects.
 //
-//  2. 浏览器 iframe 那条：先 GET RotateCookiesPage 拿会话 id，再 POST
-//     `[658,"<id>"]`。只刷新 SIDCC / `__Secure-1PSIDCC` / `__Secure-3PSIDCC`，
-//     间隔由页面 init(...) 最后一个参数给出（实测 600 秒）。
+//  2. The browser-iframe path: first GET RotateCookiesPage for the session id, then POST
+//     `[658,"<id>"]`. Only refreshes SIDCC / `__Secure-1PSIDCC` / `__Secure-3PSIDCC`, with the
+//     interval given by the last parameter of the page's init(...) (600 seconds in practice).
 //
-// 以前只做了第 2 条，所以号大概半小时就死（issue #6）。Chrome 新版本还有
-// DBSC 设备绑定（GET /RotateBoundCookies + 签名 JWT），那条我们复刻不了；
-// 哨兵这条对 Firefox 导出、以及未绑定设备的会话有效。Chrome 导出的号如果
-// 反复 401，换 Firefox 重新登录再导出。
+// Previously only path 2 was done, so an account died in about half an hour (issue #6). Newer
+// Chrome also has DBSC device binding (GET /RotateBoundCookies + signed JWT), which we cannot
+// reproduce; the sentinel path works for Firefox exports and for sessions on unbound devices. If a
+// Chrome-exported account keeps getting 401, re-log in with Firefox and re-export.
 
 const (
 	rotatePageURL = "https://accounts.google.com/RotateCookiesPage" +
 		"?og_pid=658&rot=3&origin=https%3A%2F%2Fgemini.google.com&exp_id=0"
 	rotatePostURL = "https://accounts.google.com/RotateCookies"
-	// og_pid 是产品标识，Gemini 固定 658；它既作为上面页面的 query，也回显在页面里。
+	// og_pid is the product id, fixed at 658 for Gemini; it is both the page query above and echoed back in the page.
 	rotateProductID = 658
-	// 服务端没给出间隔时的兜底值。
+	// Fallback value when the server does not give an interval.
 	defaultRotateInterval = 10 * time.Minute
-	// 启动后尽快刷一次：导入时 cookie 可能已经快到期，干等 10 分钟会直接过期。
+	// Refresh once as soon as possible after startup: at import time the cookie may already be near
+	// expiry, and just waiting 10 minutes would let it expire outright.
 	firstRotateDelay = 15 * time.Second
-	// 哨兵 payload。前导零是故意的，见文件头。
+	// Sentinel payload. The leading zeros are intentional, see the file header.
 	rotate1PSIDTSBody = `[000,"-0000000000000000000"]`
-	// 打太勤会 429。Gemini-API / notebooklm-py 都用 60 秒地板。
+	// Hitting it too often gives a 429. Gemini-API / notebooklm-py both use a 60-second floor.
 	min1PSIDTSInterval = 60 * time.Second
 )
 
-// 刷新 1PSIDTS 只带这一对。多带实测会 401。
+// Refreshing 1PSIDTS carries only this pair. Carrying more gives a 401 in practice.
 var rotate1PSIDTSCookies = []string{"__Secure-1PSID", "__Secure-1PSIDTS"}
 
 var (
@@ -54,12 +57,12 @@ var (
 	psidtsLastAt = map[int64]time.Time{}
 )
 
-// 页面里形如：init('4162200486104360679', 658.0, 0.0, 0.0, 600.0)
-// 第一个参数是这个会话的标识，最后一个是下次轮转的间隔秒数。
+// In the page it looks like: init('4162200486104360679', 658.0, 0.0, 0.0, 600.0)
+// The first parameter is this session's identifier, the last is the seconds until the next rotation.
 var rotateInitRe = regexp.MustCompile(`init\('([^']{4,64})'\s*,\s*([0-9.]+)\s*,[^)]*?([0-9.]+)\s*\)`)
 
-// rotateAccount 给一个账号做一次保活：先刷 1PSIDTS，再刷 SIDCC。
-// 返回服务端建议的下次间隔，以及这一轮实际刷新的 cookie 名。
+// rotateAccount does one keep-alive for an account: refresh 1PSIDTS first, then SIDCC.
+// Returns the next interval suggested by the server and the names of the cookies actually refreshed this round.
 func rotateAccount(a CookieAccount) (time.Duration, []string, error) {
 	proxyURL := ""
 	if a.ProxyID > 0 {
@@ -74,15 +77,15 @@ func rotateAccount(a CookieAccount) (time.Duration, []string, error) {
 	c2, n, err := tryRotate1PSIDTS(a.ID, cookie, proxyURL)
 	if err != nil {
 		psidtsErr = err
-		logf("[rotate] 账号 #%d 刷新 1PSIDTS 失败: %v", a.ID, err)
+		logf("[rotate] account #%d failed to refresh 1PSIDTS: %v", a.ID, err)
 	} else {
 		cookie = c2
 		names = append(names, n...)
 	}
 
 	if left := sidccBackoffLeft(a.ID); left > 0 {
-		// 不发请求。记成错误，只在 1PSIDTS 也没刷到时才返回，面板按钮据此不显示「保活成功」。
-		sidccErr = fmt.Errorf("SIDCC 保活被限流，%s 后再试", left.Round(time.Second))
+		// Send no request. Recorded as an error, returned only when 1PSIDTS also failed to refresh, so the panel button does not show "keep-alive succeeded".
+		sidccErr = fmt.Errorf("SIDCC keep-alive rate-limited, retry after %s", left.Round(time.Second))
 	} else {
 		c3, iv, n2, err := rotateSIDCC(cookie, proxyURL)
 		var rl *rotateRateLimitedError
@@ -90,11 +93,11 @@ func rotateAccount(a CookieAccount) (time.Duration, []string, error) {
 		case errors.As(err, &rl):
 			sidccErr = err
 			noteSIDCCBackoff(a.ID, rl.RetryAfter)
-			logf("[rotate] 账号 #%d SIDCC 保活被限流（RotateCookies 429），%s 内不再请求",
+			logf("[rotate] account #%d SIDCC keep-alive rate-limited (RotateCookies 429), no requests for %s",
 				a.ID, rl.RetryAfter)
 		case err != nil:
 			sidccErr = err
-			logf("[rotate] 账号 #%d SIDCC 保活失败: %v", a.ID, err)
+			logf("[rotate] account #%d SIDCC keep-alive failed: %v", a.ID, err)
 		default:
 			cookie = c3
 			names = append(names, n2...)
@@ -111,9 +114,9 @@ func rotateAccount(a CookieAccount) (time.Duration, []string, error) {
 		invalidateXSRF(old)
 	}
 	if len(names) > 0 {
-		logf("[rotate] 账号 #%d 刷新了 %s", a.ID, strings.Join(names, ", "))
+		logf("[rotate] account #%d refreshed %s", a.ID, strings.Join(names, ", "))
 	}
-	// 两条路都失败才算失败。1PSIDTS 刷到了但 iframe 页没 init，仍然是续命成功。
+	// Only a failure if both paths failed. If 1PSIDTS refreshed but the iframe page had no init, it is still a successful renewal.
 	if cookie == a.Cookie && len(names) == 0 {
 		if psidtsErr != nil {
 			return 0, nil, psidtsErr
@@ -125,14 +128,14 @@ func rotateAccount(a CookieAccount) (time.Duration, []string, error) {
 	return interval, names, nil
 }
 
-// tryRotate1PSIDTS 用哨兵 payload 换发 1PSIDTS。没 __Secure-1PSID 或距上次不足
-// 60 秒就跳过（不算失败）。
+// tryRotate1PSIDTS reissues 1PSIDTS with the sentinel payload. Skips (not counted as a failure) if
+// there is no __Secure-1PSID or less than 60 seconds since the last attempt.
 func tryRotate1PSIDTS(id int64, cookie, proxyURL string) (string, []string, error) {
 	if cookieValue(cookie, "__Secure-1PSID") == "" {
 		return cookie, nil, nil
 	}
 	if ok, _ := allow1PSIDTSRotate(id); !ok {
-		logf("[rotate] 账号 #%d 跳过 1PSIDTS 刷新（距上次不足 %s，避免 429）", id, min1PSIDTSInterval)
+		logf("[rotate] account #%d skipping 1PSIDTS refresh (less than %s since last, avoiding 429)", id, min1PSIDTSInterval)
 		return cookie, nil, nil
 	}
 	c2, names, err := rotate1PSIDTS(cookie, proxyURL)
@@ -158,7 +161,7 @@ func allow1PSIDTSRotate(id int64) (bool, time.Duration) {
 }
 
 func note1PSIDTSAttempt(id int64, err error) {
-	// 成功、401/403、429 都记时间，避免紧接着再打。网络错误不记，允许立刻重试。
+	// Record the time on success, 401/403 and 429 to avoid hitting it again right away. Network errors are not recorded, allowing an immediate retry.
 	if err != nil {
 		msg := err.Error()
 		if !strings.Contains(msg, "HTTP 401") &&
@@ -172,7 +175,7 @@ func note1PSIDTSAttempt(id int64, err error) {
 	psidtsMu.Unlock()
 }
 
-// rotate1PSIDTS POST 哨兵 payload，把响应里的 Set-Cookie 合并回完整 cookie 串。
+// rotate1PSIDTS POSTs the sentinel payload and merges the response's Set-Cookie back into the full cookie string.
 func rotate1PSIDTS(cookie, proxyURL string) (string, []string, error) {
 	subset := cookieSubset(cookie, rotate1PSIDTSCookies)
 	headers := map[string]string{
@@ -191,17 +194,17 @@ func rotate1PSIDTS(cookie, proxyURL string) (string, []string, error) {
 		return cookie, nil, err
 	}
 	if status == 401 || status == 403 {
-		return cookie, nil, fmt.Errorf("RotateCookies 1PSIDTS 返回 HTTP %d（Chrome 导出的 cookie 可能受设备绑定限制，建议用 Firefox 重新导出）: %s",
+		return cookie, nil, fmt.Errorf("RotateCookies 1PSIDTS returned HTTP %d (Chrome-exported cookies may be subject to device-binding limits, suggest re-exporting with Firefox): %s",
 			status, truncate(string(respBody), 120))
 	}
 	if status != 200 {
-		return cookie, nil, fmt.Errorf("RotateCookies 1PSIDTS 返回 HTTP %d: %s", status, truncate(string(respBody), 120))
+		return cookie, nil, fmt.Errorf("RotateCookies 1PSIDTS returned HTTP %d: %s", status, truncate(string(respBody), 120))
 	}
 	merged := mergeSetCookie(cookie, setCookie)
 	return merged, setCookieNames(setCookie), nil
 }
 
-// rotateSIDCC 走浏览器 iframe 那条：GET 轮转页拿会话 id，再 POST [658, id]。
+// rotateSIDCC takes the browser-iframe path: GET the rotate page for the session id, then POST [658, id].
 func rotateSIDCC(cookie, proxyURL string) (string, time.Duration, []string, error) {
 	id, interval, pageSet, err := fetchRotateParams(cookie, proxyURL)
 	if err != nil {
@@ -220,24 +223,24 @@ func rotateSIDCC(cookie, proxyURL string) (string, time.Duration, []string, erro
 		return cookie, 0, nil, &rotateRateLimitedError{RetryAfter: rotateRetryAfter(respBody)}
 	}
 	if status != 200 {
-		return cookie, 0, nil, fmt.Errorf("RotateCookies 返回 HTTP %d: %s", status, truncate(string(respBody), 120))
+		return cookie, 0, nil, fmt.Errorf("RotateCookies returned HTTP %d: %s", status, truncate(string(respBody), 120))
 	}
 	cookie = mergeSetCookie(cookie, setCookie)
 	names := setCookieNames(append(append([]string{}, pageSet...), setCookie...))
 	return cookie, interval, names, nil
 }
 
-// rotateRateLimitedError 是 RotateCookies 回 429。实测响应体
-// `)]}'\n\n[["identity.hfcr",600],["di",12]]`，600 当作要等的秒数（跟页面给的轮转间隔同值）。
+// rotateRateLimitedError is RotateCookies returning 429. In practice the response body is
+// `)]}'\n\n[["identity.hfcr",600],["di",12]]`, with 600 taken as the seconds to wait (the same value as the page's rotation interval).
 type rotateRateLimitedError struct{ RetryAfter time.Duration }
 
 func (e *rotateRateLimitedError) Error() string {
-	return fmt.Sprintf("RotateCookies 返回 HTTP 429（%s 后再试）", e.RetryAfter)
+	return fmt.Sprintf("RotateCookies returned HTTP 429 (retry after %s)", e.RetryAfter)
 }
 
 var rotateRetryAfterRe = regexp.MustCompile(`"identity\.hfcr"\s*,\s*([0-9]+)`)
 
-// rotateRetryAfter 从 429 响应体里取等待秒数，取不到或越界就用默认轮转间隔。
+// rotateRetryAfter reads the wait seconds from the 429 response body, falling back to the default rotation interval if absent or out of range.
 func rotateRetryAfter(body []byte) time.Duration {
 	if m := rotateRetryAfterRe.FindSubmatch(body); m != nil {
 		if sec, err := strconv.Atoi(string(m[1])); err == nil && sec >= 60 && sec <= 3600 {
@@ -258,7 +261,7 @@ func noteSIDCCBackoff(id int64, d time.Duration) {
 	sidccMu.Unlock()
 }
 
-// sidccBackoffLeft 返回还要等多久，不在退避中返回 0。
+// sidccBackoffLeft returns how long is left to wait, or 0 if not in backoff.
 func sidccBackoffLeft(id int64) time.Duration {
 	sidccMu.Lock()
 	defer sidccMu.Unlock()
@@ -281,7 +284,7 @@ func uniqueKeepOrder(in []string) []string {
 	return out
 }
 
-// setCookieNames 把 Set-Cookie 头里的名字抽出来去重，只用于日志。
+// setCookieNames extracts and dedupes the names from Set-Cookie headers, for logging only.
 func setCookieNames(headers []string) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -300,20 +303,19 @@ func setCookieNames(headers []string) []string {
 	return out
 }
 
-// fetchRotateParams 抓 RotateCookiesPage，取会话标识、服务端指定的间隔，以及这一发
-// 自己带回的 Set-Cookie。
+// fetchRotateParams fetches RotateCookiesPage and extracts the session identifier, the server-specified interval, and the Set-Cookie this request itself returned.
 func fetchRotateParams(cookie, proxyURL string) (string, time.Duration, []string, error) {
 	status, setCookie, body, err := rotateGet(rotatePageURL, cookie, proxyURL)
 	if err != nil {
 		return "", 0, nil, err
 	}
 	if status != 200 {
-		return "", 0, nil, fmt.Errorf("取轮转页返回 HTTP %d", status)
+		return "", 0, nil, fmt.Errorf("fetching rotate page returned HTTP %d", status)
 	}
 	m := rotateInitRe.FindSubmatch(body)
 	if m == nil {
-		// 页面拿到了却没有 init(...)，最可能是 cookie 已失效跳到了登录页。
-		return "", 0, nil, fmt.Errorf("轮转页里没有 init(...)（cookie 可能已失效）")
+		// Got the page but no init(...), most likely the cookie expired and it redirected to the login page.
+		return "", 0, nil, fmt.Errorf("rotate page has no init(...) (cookie may have expired)")
 	}
 	id := string(m[1])
 	interval := defaultRotateInterval
@@ -323,14 +325,15 @@ func fetchRotateParams(cookie, proxyURL string) (string, time.Duration, []string
 	return id, interval, setCookie, nil
 }
 
-// 下面两组 header 逐项抄自抓包（wireHeaders，不是 headers —— 后者不含 cookie）。
-// 抓包里还有 sec-ch-ua-arch / -bitness / -form-factors / -full-version-list /
-// -model / -platform-version / -wow64 和 x-browser-* / x-client-data /
-// x-chrome-id-consistency-request，那些是 Chrome 自己贴的浏览器身份，我们贴了反而
-// 会跟 TLS 指纹对不上，所以不贴。
+// The two header sets below are copied item by item from a packet capture (wireHeaders, not
+// headers — the latter has no cookie). The capture also has sec-ch-ua-arch / -bitness /
+// -form-factors / -full-version-list / -model / -platform-version / -wow64 and x-browser-* /
+// x-client-data / x-chrome-id-consistency-request, but those are the browser identity Chrome
+// attaches itself, and setting them would mismatch our TLS fingerprint, so we do not.
 
-// rotateGet 取轮转页。它在浏览器里是个 iframe 导航，所以 sec-fetch 那组跟普通
-// XHR 完全不同（dest=iframe / mode=navigate / site=same-site），别套用默认值。
+// rotateGet fetches the rotate page. In the browser it is an iframe navigation, so the sec-fetch
+// set is completely different from an ordinary XHR (dest=iframe / mode=navigate / site=same-site);
+// do not apply the defaults.
 func rotateGet(url, cookie, proxyURL string) (int, []string, []byte, error) {
 	return rotateDo("GET", url, map[string]string{
 		"Cookie":                    cookie,
@@ -345,7 +348,7 @@ func rotateGet(url, cookie, proxyURL string) (int, []string, []byte, error) {
 	}, nil, proxyURL)
 }
 
-// rotatePostHeaders 是 POST /RotateCookies 那一发的完整头，调用方只补 Cookie。
+// rotatePostHeaders is the full header set for the POST /RotateCookies request; the caller only adds Cookie.
 func rotatePostHeaders() map[string]string {
 	return map[string]string{
 		"Accept":         "*/*",
@@ -366,10 +369,11 @@ func rotatePost(url string, headers map[string]string, body []byte, proxyURL str
 	return rotateDo("POST", url, headers, body, proxyURL)
 }
 
-// rotateDo 走跟正式请求同一个出口：保活从别的 IP 发，等于告诉上游这个会话在两处活动。
+// rotateDo uses the same exit as real requests: sending keep-alive from a different IP would tell upstream this session is active in two places.
 //
-// 两条传输路径共用同一份 header。以前只有走代理那条调 applyChromeHeaders，直连那条
-// 连 User-Agent 都不发 —— 同一个账号在上游看来会因为走没走代理而呈现两种客户端。
+// Both transport paths share one header set. Previously only the proxy path called
+// applyChromeHeaders, while the direct path did not even send a User-Agent — so the same account
+// would appear upstream as two different clients depending on whether a proxy was used.
 func rotateDo(method, url string, headers map[string]string, body []byte, proxyURL string) (
 	int, []string, []byte, error) {
 	var rdr io.Reader
@@ -420,7 +424,7 @@ func rotateDo(method, url string, headers map[string]string, body []byte, proxyU
 	return resp.StatusCode, resp.Header.Values("Set-Cookie"), b, err
 }
 
-// rotateAllAccounts 给池子里每个启用的账号做一次保活，返回下次该等多久。
+// rotateAllAccounts does one keep-alive for every enabled account in the pool and returns how long to wait before the next round.
 //
 // 保活失败本身**不计入健康度**：保活打的是 accounts.google.com，跟对话能不能用
 // 是两码事。Chrome 导出的号保活一直 401，cookie 却还能用两小时左右，直接按 401

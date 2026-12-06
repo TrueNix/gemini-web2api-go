@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// 面板改 request_timeout_sec 要立刻作用到新请求：缓存的客户端不能沿用旧超时。
+// Changing request_timeout_sec in the panel must take effect on new requests immediately: a cached client must not keep the old timeout.
 func TestClientCacheFollowsTimeout(t *testing.T) {
 	rtMu.Lock()
 	saved := rtVal

@@ -49,13 +49,23 @@ CREATE TABLE IF NOT EXISTS requests (
     prompt_tokens   INTEGER NOT NULL,
     output_tokens   INTEGER NOT NULL,
     endpoint        TEXT,
-    stream          INTEGER NOT NULL DEFAULT 0
+    stream          INTEGER NOT NULL DEFAULT 0,
+    prompt_body     TEXT,
+    response_body   TEXT,
+    reasoning_body  TEXT,
+    client_ip       TEXT,
+    client_port     INTEGER,
+    client_ua       TEXT,
+    client_headers  TEXT,
+    upstream_model_id TEXT,
+    downgrade       TEXT,
+    refused         INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_requests_ts ON requests(ts);
 CREATE INDEX IF NOT EXISTS idx_requests_proxy ON requests(proxy_id);
 CREATE INDEX IF NOT EXISTS idx_requests_model ON requests(model);
 
--- Hourly aggregate (永久保留，明细只留 30 天)
+-- Hourly aggregate (kept forever; detail rows expire after retention_days)
 CREATE TABLE IF NOT EXISTS stats_hourly (
     bucket          INTEGER NOT NULL,    -- unix ts of hour start
     model           TEXT NOT NULL,
@@ -72,7 +82,7 @@ CREATE TABLE IF NOT EXISTS stats_hourly (
 );
 CREATE INDEX IF NOT EXISTS idx_hourly_bucket ON stats_hourly(bucket);
 
--- Daily aggregate (永久保留)
+-- Daily aggregate (kept forever)
 CREATE TABLE IF NOT EXISTS stats_daily (
     bucket          INTEGER NOT NULL,
     model           TEXT NOT NULL,
@@ -100,21 +110,21 @@ CREATE TABLE IF NOT EXISTS kv (
     v TEXT
 );
 
--- Cookie 池：每行一个 Google 登录态账号（一整串 gemini.google.com cookie）。
--- 请求时按 last_used_at 最久优先挑一个 enabled 的，天然轮转 + 分散单 IP 上限。
+-- Cookie pool: one row per Google signed-in account (full gemini.google.com cookie string).
+-- Requests pick the least-recently-used enabled account, providing natural rotation and spreading per-IP load.
 CREATE TABLE IF NOT EXISTS accounts (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    label         TEXT NOT NULL DEFAULT '',      -- 用户可命名（一般填邮箱）
-    cookie        TEXT NOT NULL,                 -- 完整 cookie 串 "k=v; k=v"
+    label         TEXT NOT NULL DEFAULT '',      -- operator-assigned name (usually email)
+    cookie        TEXT NOT NULL,                 -- full cookie string "k=v; k=v"
     status        TEXT NOT NULL DEFAULT 'enabled', -- enabled | disabled
     note          TEXT NOT NULL DEFAULT '',
     created_at    INTEGER NOT NULL,
-    last_used_at  INTEGER NOT NULL DEFAULT 0,     -- 上次被挑中发请求的时刻
-    last_ok_at    INTEGER NOT NULL DEFAULT 0,     -- 上次请求成功的时刻
+    last_used_at  INTEGER NOT NULL DEFAULT 0,     -- last time this account was selected for a request
+    last_ok_at    INTEGER NOT NULL DEFAULT 0,     -- last time a request using this account succeeded
     last_error    TEXT NOT NULL DEFAULT '',
-    fail_count    INTEGER NOT NULL DEFAULT 0,     -- 连续失败次数（成功归零）
-    proxy_id      INTEGER NOT NULL DEFAULT 0,     -- 绑定的出口，0 = 还没绑
-    authuser      INTEGER NOT NULL DEFAULT 0      -- 浏览器多号登录时的账号序号（/u/N），0 = 默认号
+    fail_count    INTEGER NOT NULL DEFAULT 0,     -- consecutive failures; reset to 0 on success
+    proxy_id      INTEGER NOT NULL DEFAULT 0,     -- pinned exit proxy; 0 = not yet assigned
+    authuser      INTEGER NOT NULL DEFAULT 0      -- browser multi-account index (/u/N); 0 = default account
 );
 CREATE INDEX IF NOT EXISTS idx_accounts_pick ON accounts(status, last_used_at);
 `
@@ -133,7 +143,7 @@ func getDB() *dbx {
 			}
 			sqliteDir = filepath.Dir(path)
 			if err := os.MkdirAll(sqliteDir, 0o755); err != nil {
-				fmt.Fprintf(os.Stderr, "[db] 建目录 %s 失败: %v\n%s", sqliteDir, err, dbPermHint(sqliteDir))
+				fmt.Fprintf(os.Stderr, "[db] failed to create directory %s: %v\n%s", sqliteDir, err, dbPermHint(sqliteDir))
 				os.Exit(1)
 			}
 			connStr = fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)", path)
@@ -146,23 +156,23 @@ func getDB() *dbx {
 		conn.SetMaxOpenConns(8)
 		conn.SetMaxIdleConns(4)
 		conn.SetConnMaxLifetime(0)
-		// mysql/pg 驱动默认不接受多语句 Exec，按方言逐条建表。
+		// mysql/pg drivers do not accept multi-statement Exec; run each statement individually per dialect.
 		for _, stmt := range schemaStatements(curDialect) {
 			if _, err := conn.Exec(stmt); err != nil {
-				// mysql 的 CREATE INDEX 没有 IF NOT EXISTS，重启时重复报错，容忍。
+				// MySQL CREATE INDEX has no IF NOT EXISTS; ignore duplicate-index errors on restart.
 				if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(stmt)), "CREATE INDEX") {
 					continue
 				}
-				// sqlite 最常见 SQLITE_CANTOPEN(14)：目录能进但写不了，判据+解法一起打。
+				// Most common SQLite error SQLITE_CANTOPEN(14): directory accessible but not writable.
 				hint := ""
 				if curDialect == dialectSQLite {
 					hint = dbPermHint(sqliteDir)
 				}
-				fmt.Fprintf(os.Stderr, "[db] 初始化失败: %v\n  语句: %s\n%s", err, stmt, hint)
+				fmt.Fprintf(os.Stderr, "[db] schema init failed: %v\n  stmt: %s\n%s", err, stmt, hint)
 				os.Exit(1)
 			}
 		}
-		// 老 sqlite 库的列迁移。新库/mysql/pg 不需要（跑了也只是报错忽略），只在 sqlite 上做。
+		// Column migrations for existing SQLite DBs. New DBs and MySQL/PG don't need these (errors are ignored).
 		if curDialect == dialectSQLite {
 			_, _ = conn.Exec(`ALTER TABLE requests ADD COLUMN upstream_model TEXT`)
 			_, _ = conn.Exec(`ALTER TABLE requests ADD COLUMN account_id INTEGER`)
@@ -171,8 +181,18 @@ func getDB() *dbx {
 			_, _ = conn.Exec(`ALTER TABLE requests DROP COLUMN prompt_preview`)
 			_, _ = conn.Exec(`ALTER TABLE requests DROP COLUMN response_preview`)
 		}
-		// authuser 列三种库的老库都要补：缺这一列时查账号的 SELECT 整条失败、池子直接空掉。
-		// 这句语法三种库通用，已有该列时报错忽略。
+		// Logging columns are added on all three backends: insertRequest names them, so a
+		// missing column would fail every insert. Errors are ignored (column already exists).
+		for _, col := range []string{
+			"prompt_body TEXT", "response_body TEXT", "reasoning_body TEXT",
+			"client_ip TEXT", "client_port INTEGER", "client_ua TEXT", "client_headers TEXT",
+			"upstream_model_id TEXT", "downgrade TEXT", "refused INTEGER NOT NULL DEFAULT 0",
+		} {
+			_, _ = conn.Exec(`ALTER TABLE requests ADD COLUMN ` + col)
+		}
+		_, _ = conn.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_client_ip ON requests(client_ip)`)
+		// authuser column must be added for all three DB backends: a missing column causes the
+		// full account SELECT to fail and empties the cookie pool. Errors are ignored (column already exists).
 		_, _ = conn.Exec(`ALTER TABLE accounts ADD COLUMN authuser INTEGER NOT NULL DEFAULT 0`)
 		db = conn
 		dbw = &dbx{conn}
@@ -202,6 +222,26 @@ type RequestRow struct {
 	OutputTokens  int    `json:"output_tokens"`
 	Endpoint      string `json:"endpoint"`
 	Stream        int    `json:"stream"`
+	PromptBody    string `json:"prompt_body,omitempty"`
+	ResponseBody  string `json:"response_body,omitempty"`
+	ReasoningBody string `json:"reasoning_body,omitempty"`
+	ClientIP      string `json:"client_ip,omitempty"`
+	ClientPort    int    `json:"client_port,omitempty"`
+	ClientUA      string `json:"client_ua,omitempty"`
+	ClientHeaders string `json:"client_headers,omitempty"`
+	// Derived signals computed at record time (see content_signals.go / strict_model.go).
+	UpstreamModelID string `json:"upstream_model_id,omitempty"` // 16-hex model build id from the response frame
+	Downgrade       string `json:"downgrade,omitempty"`         // "" unknown | "ok" | "rename" | "downgrade"
+	Refused         int    `json:"refused,omitempty"`           // 1 if the response looks like a model refusal
+}
+
+// nullIfEmpty stores "" and 0 as SQL NULL so optional logging columns stay NULL when off.
+func nullIfEmpty[T comparable](v T) interface{} {
+	var zero T
+	if v == zero {
+		return nil
+	}
+	return v
 }
 
 func insertRequest(r *RequestRow) {
@@ -209,12 +249,17 @@ func insertRequest(r *RequestRow) {
         (ts, model, upstream_model, proxy_id, proxy_name, account_id, account_label,
          status, error, ttfb_ms, total_ms,
          prompt_chars, response_chars, prompt_tokens, output_tokens,
-         endpoint, stream)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         endpoint, stream, prompt_body, response_body, reasoning_body,
+         client_ip, client_port, client_ua, client_headers,
+         upstream_model_id, downgrade, refused)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.TS, r.Model, r.UpstreamModel, r.ProxyID, r.ProxyName, r.AccountID, r.AccountLabel,
 		r.Status, r.Error, r.TTFBMs, r.TotalMs,
 		r.PromptChars, r.ResponseChars, r.PromptTokens, r.OutputTokens,
-		r.Endpoint, r.Stream)
+		r.Endpoint, r.Stream,
+		nullIfEmpty(r.PromptBody), nullIfEmpty(r.ResponseBody), nullIfEmpty(r.ReasoningBody),
+		nullIfEmpty(r.ClientIP), nullIfEmpty(r.ClientPort), nullIfEmpty(r.ClientUA), nullIfEmpty(r.ClientHeaders),
+		nullIfEmpty(r.UpstreamModelID), nullIfEmpty(r.Downgrade), r.Refused)
 	if err != nil {
 		logf("[db] insert request failed: %v", err)
 	}
@@ -258,19 +303,19 @@ func kvSet(k, v string) error {
 	return err
 }
 
-// dbPermHint 在数据库打不开时给出可操作的提示。
+// dbPermHint returns an actionable hint when the database file cannot be opened.
 //
-// 判据：容器镜像是 distroless + USER nonroot（uid 65532），而 bind mount 会用宿主
-// 目录的属主整个盖掉镜像里 /data 的属主。宿主上目录不存在时 Docker 自动建、属主是
-// root，于是容器里的 65532 写不进去 —— 实测这就是 `unable to open database file (14)`
-// 的成因（同一条命令只把属主 chown 成 65532 就能起来）。
+// The container image is distroless + USER nonroot (uid 65532). A bind-mount replaces
+// the /data ownership with the host directory's owner. When the host directory doesn't
+// exist, Docker creates it owned by root, so uid 65532 can't write — this is the root
+// cause of `unable to open database file (14)`. Chowning to 65532 fixes it immediately.
 func dbPermHint(dir string) string {
-	uid := os.Getuid() // Windows 上返回 -1，那边不涉及这个问题
+	uid := os.Getuid() // returns -1 on Windows, where this issue doesn't apply
 	return fmt.Sprintf(""+
-		"      当前进程 uid=%d，写不进目录 %s。\n"+
-		"      Docker 部署最常见的原因是 bind mount 的宿主目录属主是 root，\n"+
-		"      而镜像以 nonroot(65532) 运行。两种解法：\n"+
-		"        1) 改用具名卷（推荐）：volumes 写 gw2a-data:/data\n"+
-		"        2) 保留 bind mount 就把属主改过来：sudo chown -R 65532:65532 ./data\n",
+		"      Current process uid=%d cannot write to %s.\n"+
+		"      Most common cause in Docker: bind-mount host directory is owned by root\n"+
+		"      while the image runs as nonroot (65532). Two fixes:\n"+
+		"        1) Use a named volume (recommended): volumes: gw2a-data:/data\n"+
+		"        2) Keep the bind-mount and fix ownership: sudo chown -R 65532:65532 ./data\n",
 		uid, dir)
 }

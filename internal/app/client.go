@@ -59,8 +59,8 @@ func resolveProfile(name string) profiles.ClientProfile {
 // implementation is fragile compared to net/http.
 func getTLSClient() tls_client.HttpClient {
 	imp := effectiveImpersonate()
-	// 缓存 key 带上超时：超时是建客户端时定死的，面板改了 request_timeout_sec
-	// 要换一个新客户端才生效（只按 imp 缓存时要重启进程才生效）。
+	// The cache key includes the timeout: the timeout is fixed when the client is built, so after
+	// the panel changes request_timeout_sec a new client is needed for it to take effect (keying by imp alone would require a process restart).
 	timeout := rtCfg().RequestTimeout
 	pool, caV := caSnapshot()
 	key := fmt.Sprintf("%s|%d|%d", imp, timeout, caV)
@@ -81,8 +81,17 @@ func getTLSClient() tls_client.HttpClient {
 		tls_client.WithClientProfile(resolveProfile(imp)),
 		tls_client.WithNotFollowRedirects(),
 	}
-	if pool != nil {
-		opts = append(opts, tls_client.WithTransportOptions(&tls_client.TransportOptions{RootCAs: pool}))
+	// Custom CA trust (RootCAs) plus direct-path TLS secret capture (--tls-keylog): emit
+	// master secrets so Wireshark can decrypt this leg while keeping the real Chrome_146
+	// fingerprint (unlike a MITM proxy). The pool fields of TransportOptions are left
+	// zero -> stdlib defaults; only RootCAs/KeyLogWriter are set (see keylog.go,
+	// roundtripper reads just RootCAs+KeyLogWriter).
+	if pool != nil || tlsKeyLog != nil {
+		to := &tls_client.TransportOptions{RootCAs: pool}
+		if tlsKeyLog != nil {
+			to.KeyLogWriter = tlsKeyLog
+		}
+		opts = append(opts, tls_client.WithTransportOptions(to))
 	}
 	client, err := tls_client.NewHttpClient(tls_client.NewNoopLogger(), opts...)
 	if err != nil {
@@ -98,30 +107,32 @@ func getTLSClient() tls_client.HttpClient {
 
 // ─── Stdlib HTTP client for proxied requests ─────────────────────────────────
 //
-// 走代理时改用 stdlib 而不是 tls-client，因为：
-// 1. stdlib 的 http.ProxyURL 原生支持 socks5:// / socks5h:// / http:// / https://，
-//    已知能过我们手头的代理。
-// 2. tls-client 自带的 SOCKS 实现在某些代理端会 EOF（已实测）。
+// For proxied requests use stdlib instead of tls-client, because:
+// 1. stdlib's http.ProxyURL natively supports socks5:// / socks5h:// / http:// / https://,
+//    and is known to work through the proxies we have on hand.
+// 2. tls-client's built-in SOCKS implementation EOFs with some proxy ends (measured).
 //
-// 代价要写清楚：走代理时 Google 看到的是**我们自己的 TLS 指纹**，即 Go 标准库的，
-// 不是 Chrome 146 的。HTTP CONNECT 只建隧道，TLS 是我们跟目标端到端握的。
-// JA3 回显实测：stdlib 直连和过代理是同一个 JA3（03117a8e…），而同一个代理下换成
-// tls-client 就变成另一个（2d25c563…）——两条判据都说明代理不介入 TLS。
+// The cost must be stated plainly: over a proxy Google sees **our own TLS fingerprint**, i.e. Go's
+// standard library, not Chrome 146's. HTTP CONNECT only builds a tunnel; the TLS is handshaked
+// end-to-end between us and the target. JA3 echo in practice: stdlib direct and via proxy are the
+// same JA3 (03117a8e…), while switching to tls-client under the same proxy becomes a different one
+// (2d25c563…) — both criteria show the proxy does not touch TLS.
 //
-// 但这不构成换回 tls-client 的理由：同时起跑的对照里 tls-client Chrome_146 打到
-// 111 次被拦、Go stdlib 103 次，差 8 次；而同配置换个出口的方差能到 36%
-// （151 vs 111）。指纹差异真实存在，对封禁阈值没有可观测影响。
+// But this is not a reason to switch back to tls-client: in a side-by-side control, tls-client
+// Chrome_146 got blocked at 111 requests, Go stdlib at 103, a difference of 8; whereas swapping the
+// exit under the same config has a variance up to 36% (151 vs 111). The fingerprint difference is
+// real but has no observable effect on the ban threshold.
 //
-// 不走代理时仍然用 getTLSClient（保留 utls/chrome146 真指纹优势）。
+// For non-proxied requests getTLSClient is still used (keeping the utls/chrome146 real-fingerprint advantage).
 
 var (
-	stdlibClientCache sync.Map // proxyURL|超时秒数 -> *http.Client
+	stdlibClientCache sync.Map // proxyURL|timeout seconds -> *http.Client
 )
 
 // getStdlibClient returns an http.Client routed through proxyURL.
 // proxyURL must not be empty (caller checks).
 func getStdlibClient(proxyURL string) *http.Client {
-	// 同 getTLSClient：超时进 key，面板改超时后换新客户端。
+	// Same as getTLSClient: the timeout goes into the key, so a new client is used after the panel changes the timeout.
 	timeout := rtCfg().RequestTimeout
 	pool, _ := caSnapshot()
 	key := stdlibCacheKey(proxyURL, timeout)
@@ -133,23 +144,36 @@ func getStdlibClient(proxyURL string) *http.Client {
 		MaxIdleConnsPerHost: 20,
 		IdleConnTimeout:     90 * time.Second,
 		DisableCompression:  false,
-		// 走代理时不强求 HTTP/2，部分代理不支持。
+		// Do not insist on HTTP/2 over a proxy; some proxies do not support it.
 		ForceAttemptHTTP2: false,
 	}
 	if u, err := url.Parse(proxyURL); err == nil {
 		t.Proxy = http.ProxyURL(u)
 	}
-	if pool != nil {
-		// A custom CA requires an explicit TLS config; ForceAttemptHTTP2 keeps
-		// HTTP/2 negotiation, which a non-nil TLSClientConfig would otherwise
-		// disable by default.
+	// A custom CA (pool) and/or proxied-path TLS secret capture (--tls-keylog) require an
+	// explicit TLS config. The CONNECT tunnel is end-to-end TLS between us and Google, so
+	// the keylog records Go's stdlib ClientHello — the Go-JA3-under-a-Chrome-UA mismatch
+	// that is the proxied leg's detection tell.
+	//
+	// ForceAttemptHTTP2 is required, not optional: net/http turns HTTP/2 OFF for any
+	// Transport with a non-nil TLSClientConfig unless ForceAttemptHTTP2 is set
+	// (Transport.protocols, issue 14275). That drops "h2" and the whole ALPN
+	// extension from the ClientHello, so the keylog would change the very JA3/JA4 it
+	// exists to measure. Without a TLS config, TLSClientConfig is nil and HTTP/2 is on
+	// by default; forcing it here restores exactly that ClientHello (locked by
+	// TestTLSKeyLogKeepsClientHello). Seen in a live capture before this fix: proxied
+	// connections offered no ALPN at all.
+	if pool != nil || tlsKeyLog != nil {
 		t.TLSClientConfig = &tls.Config{RootCAs: pool}
+		if tlsKeyLog != nil {
+			t.TLSClientConfig.KeyLogWriter = tlsKeyLog
+		}
 		t.ForceAttemptHTTP2 = true
 	}
 	c := &http.Client{
 		Timeout:   time.Duration(timeout) * time.Second,
 		Transport: &debugTransport{base: t},
-		// 跟 tls-client 一致：不自动跟随重定向（302 是诊断信号）
+		// Same as tls-client: do not auto-follow redirects (a 302 is a diagnostic signal)
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -187,14 +211,15 @@ func resetClientCaches() {
 }
 
 // loadCookie reads the cookie file (Netscape one-line format or JSON).
-// loadCookie 返回 (cookie 串, SAPISID)。只有旁路探测在用 —— 正式请求那条路
-// 在 streamGenerate 里自己挑号，因为它还要挨个换号和绑定出口。
+// loadCookie returns (cookie string, SAPISID). Only side-channel probing uses it — the real
+// request path picks the account itself in streamGenerate, because it also has to switch accounts one by one and bind exits.
 //
-// cookie 只有 cookie 池一个来源：挑一个 enabled 账号（最久未用优先，自动轮转
-// 分散单 IP 上限）。池空 = 匿名。原来那条「池空回落单 cookie」的路径已经取消，
-// 它的值在启动时被 seedCookiesFromConfig 并进池子了。
+// The cookie has only one source, the cookie pool: pick an enabled account (least-recently-used
+// first, auto-rotating to spread the single-IP cap). Empty pool = anonymous. The old "fall back to
+// a single cookie when the pool is empty" path has been removed; its value was merged into the
+// pool at startup by seedCookiesFromConfig.
 //
-// 第三个返回值是池里那条记录的 ID，请求结束后拿它调 markCookieByStatus 回写健康度。
+// The third return value is the ID of that pool record, used after the request to call markCookieByStatus and write back health.
 func loadCookie() (cookie, sapisid string) {
 	if a, ok := pickCookieAccount(); ok {
 		return a.Cookie, extractSAPISID(a.Cookie)
@@ -208,19 +233,19 @@ func makeSAPISIDHash(sapisid string) string {
 	return fmt.Sprintf("SAPISIDHASH %d_%s", ts, hex.EncodeToString(h[:]))
 }
 
-// ChromeUA 是 Chrome 146 的真实 UA，也是模板：currentBrowserUA 把 146 换成 chromeMajor()。
+// ChromeUA is the real Chrome 146 UA and also a template: currentBrowserUA replaces 146 with chromeMajor().
 const ChromeUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
 
-// FirefoxUA 是走 Firefox/Zen 指纹时的 UA 模板。版本号对齐底层 TLS profile（tls-client 的
-// Firefox_147），不报更高的 157——UA 报的大版本跟 TLS 握手指纹对不上反而更可疑。
+// FirefoxUA is the UA template used with the Firefox/Zen fingerprint. The version aligns with the
+// underlying TLS profile (tls-client's Firefox_147), not reporting the higher 157 — a UA major version that mismatches the TLS handshake fingerprint would be more suspicious.
 const FirefoxUA = "Mozilla/5.0 (X11; Linux x86_64; rv:147.0) Gecko/20100101 Firefox/147.0"
 
-// isFirefoxProfile 判断这次该不该走 Firefox 指纹。两个来源，任一成立即是：
-//  1. firefox_fingerprint 实验开关打开（设置页里显式 opt-in，见 config.go）；
-//  2. impersonate 字符串本身就填成了 firefox*/zen（老用法，向后兼容）。
+// isFirefoxProfile decides whether this call should use the Firefox fingerprint. Two sources, either suffices:
+//  1. the firefox_fingerprint experimental toggle is on (explicit opt-in on the settings page, see config.go);
+//  2. the impersonate string itself is set to firefox*/zen (the legacy usage, kept for backward compatibility).
 //
-// TLS profile（getTLSClient→effectiveImpersonate）和应用层 header（applyBrowserHeaders）
-// 认的是同一个判据，两层不会错位成「Firefox UA + Chrome 握手」。
+// The TLS profile (getTLSClient→effectiveImpersonate) and the application-layer headers
+// (applyBrowserHeaders) honor the same criterion, so the two layers never mismatch into "Firefox UA + Chrome handshake".
 func isFirefoxProfile() bool {
 	if rtCfg().FirefoxFingerprint {
 		return true
@@ -229,8 +254,8 @@ func isFirefoxProfile() bool {
 	return strings.HasPrefix(p, "firefox") || p == "zen"
 }
 
-// effectiveImpersonate 是真正拿去 resolveProfile 的指纹名。开着 Firefox 实验开关时强制
-// firefox_147（跟 FirefoxUA 的大版本对齐），否则用用户配的 impersonate（默认 chrome_146）。
+// effectiveImpersonate is the fingerprint name actually passed to resolveProfile. With the Firefox
+// experimental toggle on it forces firefox_147 (aligned with FirefoxUA's major version), otherwise it uses the user-configured impersonate (default chrome_146).
 func effectiveImpersonate() string {
 	if rtCfg().FirefoxFingerprint {
 		return "firefox_147"
@@ -256,7 +281,7 @@ func currentBrowserUA() string {
 	return strings.Replace(ChromeUA, "Chrome/146.", "Chrome/"+chromeMajor()+".", 1)
 }
 
-// applyChromeHeaders 给 stdlib 请求填上应用层 header（根据 impersonate 配置自动适配 Chrome 或 Firefox）。
+// applyChromeHeaders fills in the application-layer headers for a stdlib request (automatically adapting to Chrome or Firefox per the impersonate config).
 func applyChromeHeaders(req *http.Request) {
 	applyBrowserHeaders(req)
 }
@@ -306,7 +331,7 @@ func writeBrowserHeaders(host string, set func(k, v string), del func(k string))
 	set("Sec-Fetch-Site", fetchSite(host))
 }
 
-// applyBrowserHeaders 给 stdlib 请求填上对应 impersonate 配置的应用层 header。
+// applyBrowserHeaders fills in the application-layer headers matching the impersonate config for a stdlib request.
 func applyBrowserHeaders(req *http.Request) {
 	writeBrowserHeaders(req.URL.Hostname(), req.Header.Set, req.Header.Del)
 }

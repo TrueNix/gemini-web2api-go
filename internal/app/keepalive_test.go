@@ -18,38 +18,38 @@ func setKeepaliveSec(t *testing.T, sec int) {
 	t.Cleanup(func() { rtMu.Lock(); rtVal = old; rtMu.Unlock() })
 }
 
-// 空闲满一个间隔才 ping；正文在流时不 ping；Stop 之后不再 ping。
+// Ping only after a full interval of idleness; don't ping while the body is streaming; don't ping after Stop.
 func TestStreamKeepalive(t *testing.T) {
 	var pings atomic.Int32
 	k := startKeepaliveEvery(200*time.Millisecond, func() { pings.Add(1) })
 	time.Sleep(100 * time.Millisecond)
 	if pings.Load() != 0 {
-		t.Fatal("没空闲满一个间隔就 ping 了")
+		t.Fatal("pinged before a full interval of idleness")
 	}
 	time.Sleep(250 * time.Millisecond)
 	if pings.Load() == 0 {
-		t.Fatal("空闲满一个间隔没 ping")
+		t.Fatal("did not ping after a full interval of idleness")
 	}
 	send := k.guard(func(string) {})
 	before := pings.Load()
-	for i := 0; i < 10; i++ { // 每 50ms 写一次正文，持续 500ms
+	for i := 0; i < 10; i++ { // write body every 50ms for 500ms
 		send("x")
 		time.Sleep(50 * time.Millisecond)
 	}
 	if pings.Load() != before {
-		t.Fatalf("正文在流时还 ping 了 %d 次", pings.Load()-before)
+		t.Fatalf("pinged %d times while the body was streaming", pings.Load()-before)
 	}
 	k.Stop()
-	k.Stop() // 可重复调用
+	k.Stop() // safe to call repeatedly
 	after := pings.Load()
 	time.Sleep(300 * time.Millisecond)
 	if pings.Load() != after {
-		t.Fatal("Stop 之后还在 ping")
+		t.Fatal("still pinging after Stop")
 	}
 
-	var nilK *streamKeepalive // 设置为 0 时 startKeepalive 返回 nil
+	var nilK *streamKeepalive // startKeepalive returns nil when set to 0
 	if nilK.guard(nil) != nil {
-		t.Fatal("nil 回调应原样返回")
+		t.Fatal("nil callback should be returned as-is")
 	}
 	nilK.Stop()
 }
@@ -58,12 +58,13 @@ func TestStartKeepaliveOffByDefault(t *testing.T) {
 	setKeepaliveSec(t, 0)
 	if k := startKeepalive(func() {}); k != nil {
 		k.Stop()
-		t.Fatal("stream_keepalive_sec=0 时不该起保活")
+		t.Fatal("should not start keepalive when stream_keepalive_sec=0")
 	}
 }
 
-// /v1beta 流式：上游慢时先发空正文块保活，正文照常，拼起来跟不保活一样；
-// 保活开流之后再失败，错误走流内最后一块，而不是 HTTP 502。
+// /v1beta streaming: when the upstream is slow, send empty body chunks first to keep alive, the body
+// proceeds as normal, and the reassembly is identical to no keepalive; if it fails after keepalive has
+// opened the stream, the error goes through the last chunk in the stream, not an HTTP 502.
 func TestStreamGenerateContentKeepalive(t *testing.T) {
 	setKeepaliveSec(t, 1)
 	saved := runGeminiCall
@@ -98,11 +99,11 @@ func TestStreamGenerateContentKeepalive(t *testing.T) {
 			text.WriteString(s)
 		}
 	}
-	if empty < 2 { // 2.2s 里至少 ping 一次，加上收尾那块的空 text
-		t.Fatalf("没看到保活块: %s", w.Body)
+	if empty < 2 { // at least one ping within 2.2s, plus the empty text of the closing chunk
+		t.Fatalf("did not see a keepalive chunk: %s", w.Body)
 	}
 	if text.String() != "Hello world" {
-		t.Fatalf("正文拼出来不对: %q", text.String())
+		t.Fatalf("reassembled body is wrong: %q", text.String())
 	}
 
 	fail = errors.New("upstream timeout")
@@ -110,11 +111,11 @@ func TestStreamGenerateContentKeepalive(t *testing.T) {
 	handleGeminiModelItem(w, httptest.NewRequest("POST",
 		"/v1beta/models/gemini-3.6-flash:streamGenerateContent?alt=sse", strings.NewReader(body)))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"error"`) {
-		t.Fatalf("开流后失败应走流内错误: %d %s", w.Code, w.Body)
+		t.Fatalf("failure after opening the stream should go through an in-stream error: %d %s", w.Code, w.Body)
 	}
 }
 
-// chat 的 Ping：先开流（role chunk），再发 SSE 注释行。
+// chat's Ping: open the stream first (role chunk), then send an SSE comment line.
 func TestSSEWriterPing(t *testing.T) {
 	w := httptest.NewRecorder()
 	s := newSSEWriter(w, "id", 0, "m")
@@ -122,7 +123,7 @@ func TestSSEWriterPing(t *testing.T) {
 	s.Ping()
 	b := w.Body.String()
 	if !s.Started() || w.Header().Get("Content-Type") != "text/event-stream" {
-		t.Fatal("Ping 应先开流")
+		t.Fatal("Ping should open the stream first")
 	}
 	if strings.Count(b, `"role":"assistant"`) != 1 || strings.Count(b, ": ping\n\n") != 2 {
 		t.Fatalf("got %q", b)

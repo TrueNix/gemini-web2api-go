@@ -279,16 +279,24 @@ func handleAdminRequests(w http.ResponseWriter, r *http.Request) {
 	offset := atoiDefault(r.URL.Query().Get("offset"), 0)
 	model := r.URL.Query().Get("model")
 	status := r.URL.Query().Get("status")
+	clientIP := r.URL.Query().Get("client_ip")
 
 	q := `SELECT id, ts, model, COALESCE(upstream_model,''), COALESCE(proxy_id,0), COALESCE(proxy_name,''),
         COALESCE(account_id,0), COALESCE(account_label,''),
         status, COALESCE(error,''), COALESCE(ttfb_ms,0), total_ms,
         prompt_chars, response_chars, prompt_tokens, output_tokens,
-        COALESCE(endpoint,''), stream FROM requests WHERE 1=1`
+        COALESCE(endpoint,''), stream,
+        COALESCE(prompt_body,''), COALESCE(response_body,''), COALESCE(reasoning_body,''),
+        COALESCE(client_ip,''), COALESCE(client_port,0), COALESCE(client_ua,''), COALESCE(client_headers,'')
+        FROM requests WHERE 1=1`
 	args := []interface{}{}
 	if model != "" {
 		q += " AND model=?"
 		args = append(args, model)
+	}
+	if clientIP != "" {
+		q += " AND client_ip=?"
+		args = append(args, clientIP)
 	}
 	if status == "ok" {
 		q += " AND status=200"
@@ -309,15 +317,19 @@ func handleAdminRequests(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id, ts, proxyID, acctID, ttfb, totalMs int64
 		var model, upstreamModel, proxyName, acctLabel, errStr, endpoint string
-		var status, promptC, respC, promptT, outT, stream int
+		var promptBody, responseBody, reasoningBody string
+		var clientIPv, clientUA, clientHeaders string
+		var status, promptC, respC, promptT, outT, stream, clientPort int
 		if err := rows.Scan(&id, &ts, &model, &upstreamModel, &proxyID, &proxyName,
 			&acctID, &acctLabel,
 			&status, &errStr, &ttfb, &totalMs,
 			&promptC, &respC, &promptT, &outT,
-			&endpoint, &stream); err != nil {
+			&endpoint, &stream,
+			&promptBody, &responseBody, &reasoningBody,
+			&clientIPv, &clientPort, &clientUA, &clientHeaders); err != nil {
 			continue
 		}
-		list = append(list, map[string]interface{}{
+		row := map[string]interface{}{
 			"id":             id,
 			"ts":             ts,
 			"model":          model,
@@ -336,7 +348,29 @@ func handleAdminRequests(w http.ResponseWriter, r *http.Request) {
 			"output_tokens":  outT,
 			"endpoint":       endpoint,
 			"stream":         stream == 1,
-		})
+		}
+		if promptBody != "" {
+			row["prompt_body"] = promptBody
+		}
+		if responseBody != "" {
+			row["response_body"] = responseBody
+		}
+		if reasoningBody != "" {
+			row["reasoning_body"] = reasoningBody
+		}
+		if clientIPv != "" {
+			row["client_ip"] = clientIPv
+		}
+		if clientPort != 0 {
+			row["client_port"] = clientPort
+		}
+		if clientUA != "" {
+			row["client_ua"] = clientUA
+		}
+		if clientHeaders != "" && json.Valid([]byte(clientHeaders)) {
+			row["client_headers"] = json.RawMessage(clientHeaders)
+		}
+		list = append(list, row)
 	}
 
 	var total int
@@ -345,6 +379,10 @@ func handleAdminRequests(w http.ResponseWriter, r *http.Request) {
 	if model != "" {
 		cq += " AND model=?"
 		cargs = append(cargs, model)
+	}
+	if clientIP != "" {
+		cq += " AND client_ip=?"
+		cargs = append(cargs, clientIP)
 	}
 	if status == "ok" {
 		cq += " AND status=200"
@@ -462,22 +500,22 @@ func handleAdminProxyItem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// /admin/api/usage — 返回每个 IP slot 的当前限流用量。
+// /admin/api/usage — returns the current rate-limit usage for each IP slot.
 func handleAdminUsage(w http.ResponseWriter, r *http.Request) {
 	usage := allSlotUsage()
-	// 加上代理名字以便 UI 显示
+	// Add proxy names for UI display
 	proxyNames := map[int64]string{}
 	for _, p := range listProxies() {
 		proxyNames[p.ID] = p.Name
 	}
 	out := make([]map[string]interface{}, 0, len(usage))
 	for _, u := range usage {
-		name := "直连"
+		name := "direct"
 		if u.ProxyID > 0 {
 			if n, ok := proxyNames[u.ProxyID]; ok {
 				name = n
 			} else {
-				name = "(已删除)"
+				name = "(deleted)"
 			}
 		}
 		out = append(out, map[string]interface{}{
@@ -542,14 +580,15 @@ func handleAdminAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// /admin/api/test — 端到端连通性诊断。
+// /admin/api/test — end-to-end connectivity diagnostic.
 //
-// 走完整协议路径（chrome146 指纹 + 真 StreamGenerate）但：
-//   - 不消耗限流 slot（admin 诊断不算业务流量）
-//   - 不写入 requests 表（不污染业务统计）
-//   - 返回详细原因码 + 延迟 + 上游响应片段
+// Walks the full protocol path (chrome146 fingerprint + real StreamGenerate) but:
+//   - does not consume a rate-limit slot (admin diagnostics are not business traffic)
+//   - does not write to the requests table (does not pollute business stats)
+//   - returns a detailed reason code + latency + upstream response snippet
 //
-// 可选参数 ?proxy_id=N 测某个代理（id=0 测直连 / 留空 = 自动按调度规则挑一个）。
+// Optional param ?proxy_id=N tests a specific proxy (id=0 tests direct / empty =
+// auto-pick one by the scheduling rules).
 func handleAdminTest(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	proxyIDStr := q.Get("proxy_id")
@@ -562,7 +601,7 @@ func handleAdminTest(w http.ResponseWriter, r *http.Request) {
 	var proxyID int64
 	useDirect := false
 	if proxyIDStr == "" {
-		// 自动模式：仿照 acquireSlot 优先代理池里第一个 enabled
+		// Auto mode: mimic acquireSlot, preferring the first enabled proxy in the pool
 		for _, p := range listProxies() {
 			if p.Enabled && p.FailCount < 5 {
 				proxyURL = p.URL
@@ -573,7 +612,7 @@ func handleAdminTest(w http.ResponseWriter, r *http.Request) {
 		}
 		if proxyURL == "" {
 			useDirect = true
-			proxyName = "直连"
+			proxyName = "direct"
 		}
 	} else {
 		var err error
@@ -584,7 +623,7 @@ func handleAdminTest(w http.ResponseWriter, r *http.Request) {
 		}
 		if proxyID == 0 {
 			useDirect = true
-			proxyName = "直连"
+			proxyName = "direct"
 		} else {
 			found := false
 			for _, p := range listProxies() {
@@ -615,22 +654,23 @@ func handleAdminTest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, res)
 }
 
-// handleAdminConfig 读写运行时配置。GET 返回当前值 + 各项允许范围，
-// PUT 校验后立刻生效并持久化到 kv。
+// handleAdminConfig reads and writes the runtime config. GET returns the current
+// values + the allowed range for each; PUT validates, applies immediately, and
+// persists to kv.
 func handleAdminConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, 200, map[string]interface{}{
 			"config": rtCfg(),
 			"models": modelNamesSorted(),
-			// 部署期配置只读展示，改这些要动 docker-compose.yml 并重启
+			// Deploy-time config, read-only display; changing these requires editing docker-compose.yml and restarting
 			"deploy": map[string]interface{}{
 				"host":        cfg.Host,
 				"port":        cfg.Port,
 				"db_path":     cfg.DBPath,
 				"cookie_file": cfg.CookieFile,
 				"admin_auth":  cfg.AdminToken != "",
-				// 面板的部署配置表要展示 Key 是否被启动参数锁死
+				// The panel's deploy-config table shows whether the Key is locked by a startup flag
 				"api_key_locked": apiKeyLocked,
 			},
 		})
@@ -659,11 +699,13 @@ func modelNamesSorted() []string {
 	return names
 }
 
-// classifyError 把 requests.error 归到几个可行动的类别。
+// classifyError buckets requests.error into a few actionable categories.
 //
-// 分类的意义在于"看到之后该做什么不一样"：上游瞬时拒绝只能重试、代理层失败
-// 该换代理或熔断、slot 满说明该加代理、协议错误才需要看代码。全混在一列原始
-// 错误串里，排查时分不出是被限流了还是真出故障。
+// Classification matters because "what you do about it differs": a transient
+// upstream rejection can only be retried, a proxy-layer failure calls for
+// switching proxies or tripping a breaker, a full slot means adding proxies, and
+// only a protocol error needs a code look. All mixed into one raw error column,
+// you cannot tell during triage whether you were rate-limited or actually broke.
 func classifyError(errStr string) string {
 	switch {
 	case errStr == "":
@@ -673,8 +715,9 @@ func classifyError(errStr string) string {
 		// 错误文本是任意的，别让它撞上后面的关键词。
 		return "bad_tool_output"
 	case strings.Contains(errStr, "no content frame"), strings.Contains(errStr, "failure reply"):
-		// 上游返回 200 但一个内容帧都没有。实测是瞬时拒绝，隔几分钟自行恢复，
-		// 跟频率/并发/累积次数都无关，重试即可。
+		// Upstream returned 200 but not a single content frame. Observed to be a
+		// transient rejection that recovers on its own after a few minutes,
+		// unrelated to rate/concurrency/cumulative count; just retry.
 		return "upstream_rejected"
 	case strings.Contains(errStr, "slot full") || strings.Contains(errStr, "limit reached"):
 		return "rate_limited_local"
@@ -689,12 +732,12 @@ func classifyError(errStr string) string {
 	case strings.Contains(errStr, "unknown model"), strings.Contains(errStr, "not supported"):
 		return "bad_request"
 	default:
-		// 连不上代理 / DNS / TLS 握手失败之类
+		// Cannot reach the proxy / DNS / TLS handshake failure and the like
 		return "network"
 	}
 }
 
-// errorBreakdown 统计窗口内各类错误的次数。
+// errorBreakdown counts the occurrences of each error category within the window.
 func errorBreakdown(since int64) []map[string]interface{} {
 	rows, err := getDB().Query(
 		`SELECT COALESCE(error,''), COUNT(*) FROM requests

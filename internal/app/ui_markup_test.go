@@ -67,52 +67,52 @@ var uiSampleVideos = [][]uiVideo{{
 
 func TestRenderUIMarkup(t *testing.T) {
 	if got := renderUIMarkup(uiSample, uiSampleVideos, true); got != uiWant {
-		t.Fatalf("渲染结果不对:\n%s", got)
+		t.Fatalf("render result is wrong:\n%s", got)
 	}
 }
 
-// 流式逐字喂进去，每一步的输出都必须是最终输出的前缀（deltaTracker 才能正确 diff），
-// 且最后一步等于最终输出。
+// Fed character by character in streaming mode, each step's output must be a prefix of the final
+// output (so deltaTracker can diff correctly), and the last step equals the final output.
 func TestRenderUIMarkupStreamingPrefix(t *testing.T) {
 	final := renderUIMarkup(uiSample, uiSampleVideos, true)
 	for i := 1; i <= len(uiSample); i++ {
 		got := renderUIMarkup(uiSample[:i], uiSampleVideos, false)
 		if !strings.HasPrefix(final, got) {
-			t.Fatalf("前 %d 字节的输出不是最终输出的前缀:\n%q", i, got)
+			t.Fatalf("output of the first %d bytes is not a prefix of the final output:\n%q", i, got)
 		}
 		if strings.Contains(got, "<") {
-			t.Fatalf("前 %d 字节的输出漏出了标签:\n%q", i, got)
+			t.Fatalf("output of the first %d bytes leaked a tag:\n%q", i, got)
 		}
 	}
 	if got := renderUIMarkup(uiSample, uiSampleVideos, false); got != final {
-		t.Fatalf("完整输入的流式输出跟最终输出不一致:\n%q", got)
+		t.Fatalf("streaming output of the full input differs from the final output:\n%q", got)
 	}
 }
 
-// 代码围栏里的标签、未知标签、不在行首的标签都不动。
+// Tags inside code fences, unknown tags, and tags not at the start of a line are all left untouched.
 func TestRenderUIMarkupLeavesOtherTagsAlone(t *testing.T) {
 	in := "Here is JSX:\n```jsx\n<Carousel>\n  <Video src=\"a.mp4\"/>\n</Carousel>\n```\n<MyWidget title=\"x\"/>\ntext <FollowUp label=\"a\"/>"
 	if got := renderUIMarkup(in, nil, true); got != in {
-		t.Fatalf("不该改动:\n%s", got)
+		t.Fatalf("should not have been changed:\n%s", got)
 	}
 }
 
-// 结构残缺的块（上游中途重启生成会把半截标签和新回答混在一起）原样保留，不吞掉中间的正文。
+// Malformed blocks (when the upstream restarts generation midway, mixing a half tag with a new answer) are kept as-is, without swallowing the body in between.
 func TestRenderUIMarkupMalformedKept(t *testing.T) {
 	in := "<Carousel>\n  <Video component_placeholder_id=\"youtube_video_0\" query=\"half\nNew answer starts here.\n</Carousel>"
 	if got := renderUIMarkup(in, nil, true); got != in {
-		t.Fatalf("残缺块应原样保留:\n%s", got)
+		t.Fatalf("malformed block should be kept as-is:\n%s", got)
 	}
 	unclosed := "a\n<Sequence>\n  <Step title=\"x\">\n    body"
 	if got := renderUIMarkup(unclosed, nil, true); got != unclosed {
-		t.Fatalf("没闭合的块应原样保留:\n%s", got)
+		t.Fatalf("unclosed block should be kept as-is:\n%s", got)
 	}
 	if got := renderUIMarkup(unclosed, nil, false); got != "a" {
-		t.Fatalf("流式下没闭合的块应扣住:\n%q", got)
+		t.Fatalf("unclosed block should be held back in streaming mode:\n%q", got)
 	}
 }
 
-// 视频对不上数据时整块丢掉，不留空行堆。
+// When the video can't be matched to data, drop the whole block, leaving no pile of blank lines.
 func TestRenderUIMarkupCarouselWithoutVideos(t *testing.T) {
 	in := "before\n\n<Carousel>\n  <Video component_placeholder_id=\"youtube_video_0\"/>\n</Carousel>\n\nafter"
 	if got := renderUIMarkup(in, nil, true); got != "before\n\nafter" {
@@ -138,7 +138,7 @@ func TestVideosInLine(t *testing.T) {
 	}
 }
 
-// 生图占位链在任何位置都去掉；流式逐字喂时不吐出半条链，且每步都是最终输出的前缀。
+// Image-generation placeholder links are removed in any position; when fed character by character in streaming mode, no half link is emitted, and each step is a prefix of the final output.
 func TestStripImagePlaceholders(t *testing.T) {
 	in := "Here you go:\n\nhttp://googleusercontent.com/image_generation_content/0_480\n\nand another http://googleusercontent.com/image_generation_content/1 done\nhttp://googleusercontent.com/image_generation_content/2_7"
 	want := "Here you go:\n\n\nand another done\n"
@@ -149,13 +149,13 @@ func TestStripImagePlaceholders(t *testing.T) {
 	for i := 1; i <= len(in); i++ {
 		got := stripImagePlaceholders(in[:i], false)
 		if !strings.HasPrefix(final, got) {
-			t.Fatalf("前 %d 字节的输出不是最终输出的前缀: %q", i, got)
+			t.Fatalf("output of the first %d bytes is not a prefix of the final output: %q", i, got)
 		}
 		if strings.Contains(got, "googleusercontent") || strings.HasSuffix(got, "http") {
-			t.Fatalf("前 %d 字节漏出半条占位链: %q", i, got)
+			t.Fatalf("first %d bytes leaked a half placeholder link: %q", i, got)
 		}
 	}
-	// 普通链接不动
+	// Plain links are left untouched
 	plain := "see http://example.com/x"
 	if got := stripImagePlaceholders(plain, true); got != plain {
 		t.Fatalf("got %q", got)

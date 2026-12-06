@@ -6,35 +6,37 @@ import (
 	"time"
 )
 
-// IPSlot 标识一个独立 IP（id=0 = 直连主机 IP；id>0 = 代理池里的代理）。
-// 每个 slot 独立维护并发数 + 滑动窗口 RPM/RPH 计数。
+// IPSlot identifies one distinct IP (id=0 = direct host IP; id>0 = a proxy from the proxy pool).
+// Each slot independently tracks concurrency plus sliding-window RPM/RPH counts.
 //
-// 限额来自 cfg.PerIP* 字段，默认基于实测 Google 单 IP 容忍度：
-//   - 瞬时并发：5（实测 50 并发即时全过，但中长期会触发 sorry）
-//   - 每分钟：30（留 2× 余量给突发）
-//   - 每小时：80（实测区间 80-180 的下沿，见下）
+// Limits come from the cfg.PerIP* fields, defaulting to the empirically measured tolerance of a single Google IP:
+//   - instantaneous concurrency: 5 (50 concurrent passes instantly in testing, but triggers sorry over the medium-to-long term)
+//   - per minute: 30 (leaves 2x headroom for bursts)
+//   - per hour: 80 (the low end of the measured 80-180 range, see below)
 //
-// 单出口能打多少次没有单一数字，主要由**连接策略和出口质量**决定，判据只认
-// 302 → /sorry/：并发 10 复用连接池 151/172/177，每次新建连接 106/109（两臂同时
-// 起跑、同批出口、全程 80 秒，臂内极差只有 3 和 5）；静态 IP 上 188。
+// There's no single number for how many times one exit can be hit; it's driven mainly by **connection
+// strategy and exit quality**, with the only criterion being 302 -> /sorry/: concurrency 10 reusing the
+// connection pool got 151/172/177, a new connection per request got 106/109 (both arms started together,
+// same batch of exits, 80 seconds throughout, intra-arm spread only 3 and 5); 188 on a static IP.
 //
-// 而**节奏比这些都关键**：10 次/分钟的平缓节奏连打 800 次、跨 110 分钟，一次没被拦。
-// 被拦之后是硬拦，106-121 分钟自动恢复。
+// But **pacing matters more than any of these**: a gentle 10/minute pace ran 800 times straight across
+// 110 minutes without once being blocked. Once blocked it's a hard block, recovering automatically in 106-121 minutes.
 //
-// 所以 hourWin 这个滚动 1 小时窗口是保守假设而不是实测结论——真正的阈值形态更接近
-// "突发打满就拦、慢慢打不拦"，而不是"每小时 N 次"。默认取区间下沿，宁可少发。
-// 明确按低速率跑的部署可以把 RPH 调高很多。
+// So the rolling 1-hour hourWin window is a conservative assumption rather than a measured conclusion —
+// the real threshold shape is closer to "block when burst-saturated, don't block when paced slowly" than
+// to "N times per hour". The default takes the low end of the range, preferring to send less.
+// Deployments that explicitly run at a low rate can raise RPH much higher.
 
 type ipSlot struct {
 	mu        sync.Mutex
 	inflight  int
-	minuteWin []int64 // 滑动窗口里每个请求的 unix 时间戳（秒）
+	minuteWin []int64 // unix timestamp (seconds) of each request in the sliding window
 	hourWin   []int64
 }
 
 var (
 	slotsMu sync.RWMutex
-	slots   = map[int64]*ipSlot{} // proxy_id -> slot；0 = direct
+	slots   = map[int64]*ipSlot{} // proxy_id -> slot; 0 = direct
 )
 
 func getSlot(proxyID int64) *ipSlot {
@@ -54,19 +56,19 @@ func getSlot(proxyID int64) *ipSlot {
 	return s
 }
 
-// trySlotAcquire 尝试占一个 slot；超额返回 false + 原因码。
-// 调用方拿到 true 必须 deferred 调 slotRelease()。
+// trySlotAcquire tries to take a slot; over the limit it returns false plus a reason code.
+// A caller that gets true must call slotRelease() in a deferred call.
 //
-//	"concurrent" — 已达瞬时并发上限
-//	"rpm"        — 每分钟超限
-//	"rph"        — 每小时超限
+//	"concurrent" — instantaneous concurrency limit reached
+//	"rpm"        — per-minute limit exceeded
+//	"rph"        — per-hour limit exceeded
 func trySlotAcquire(proxyID int64) (bool, string) {
 	s := getSlot(proxyID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	now := time.Now().Unix()
-	// 清掉过期窗口
+	// clear expired windows
 	cutMin := now - 60
 	cutHour := now - 3600
 	s.minuteWin = pruneTimestamps(s.minuteWin, cutMin)
@@ -88,7 +90,7 @@ func trySlotAcquire(proxyID int64) (bool, string) {
 	return true, ""
 }
 
-// slotRelease 释放并发计数（窗口计数自然过期，不在这里清）。
+// slotRelease releases the concurrency count (window counts expire naturally and aren't cleared here).
 func slotRelease(proxyID int64) {
 	s := getSlot(proxyID)
 	s.mu.Lock()
@@ -98,7 +100,7 @@ func slotRelease(proxyID int64) {
 	}
 }
 
-// SlotUsage admin UI 看用量用。
+// SlotUsage is used by the admin UI to display usage.
 type SlotUsage struct {
 	ProxyID   int64 `json:"proxy_id"`
 	Inflight  int   `json:"inflight"`
@@ -127,13 +129,14 @@ func slotUsage(proxyID int64) SlotUsage {
 	}
 }
 
-// allSlotUsage 返回所有 slot 的用量快照（直连 + 全部代理）。
-// allSlotUsage 列出当前**可被调度到**的所有 IP slot，包括一次都还没用过的。
+// allSlotUsage returns a usage snapshot of all slots (direct plus every proxy).
+// allSlotUsage lists every IP slot that can currently **be scheduled**, including ones not used even once.
 //
-// 只返回 slots map 里已存在的是不够的：那个 map 是首次用到时才懒创建的，
-// 服务刚重启时是空的，面板上「距离封禁红线」会整块空白——而那恰恰是部署时
-// 最该盯的一屏。这里按 acquireSlot 的同一套规则枚举：配了代理就只列代理
-// （代理存在时不会退回直连），否则列直连。
+// Returning only the slots already in the slots map isn't enough: that map is lazily created on first use,
+// so it's empty right after the service restarts and the "distance to the ban line" panel would be entirely
+// blank — which is exactly the screen to watch most closely at deploy time. This enumerates by the same rules
+// as acquireSlot: if proxies are configured, list only proxies (it won't fall back to direct when proxies
+// exist), otherwise list direct.
 func allSlotUsage() []SlotUsage {
 	seen := map[int64]bool{}
 	var ids []int64
@@ -153,7 +156,7 @@ func allSlotUsage() []SlotUsage {
 		seen[0] = true
 	}
 
-	// 已有计数但已从池中移除/禁用的 slot 也带上，否则它的用量会凭空消失
+	// also include slots that have counts but were removed from or disabled in the pool, otherwise their usage would vanish
 	slotsMu.RLock()
 	for id := range slots {
 		if !seen[id] && (hasProxies == (id != 0)) {
@@ -171,7 +174,7 @@ func allSlotUsage() []SlotUsage {
 }
 
 func pruneTimestamps(ts []int64, cutoff int64) []int64 {
-	// ts 是按时间递增追加的，找第一个 >= cutoff 的位置切掉前面
+	// ts is appended in increasing time order; find the first position >= cutoff and cut off everything before it
 	i := 0
 	for i < len(ts) && ts[i] < cutoff {
 		i++

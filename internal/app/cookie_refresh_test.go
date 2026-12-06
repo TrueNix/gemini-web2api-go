@@ -5,8 +5,9 @@ import (
 	"testing"
 )
 
-// 服务端几乎每个响应都在刷新 SIDCC / __Secure-1PSIDCC / __Secure-3PSIDCC，
-// 客户端要收下再带回去。一直发旧值会被判定为过期会话——实测号活一两小时就失效。
+// The server refreshes SIDCC / __Secure-1PSIDCC / __Secure-3PSIDCC on almost every response, and
+// the client must take them and send them back. Always sending old values gets flagged as an
+// expired session -- in practice the account dies within an hour or two.
 func TestMergeSetCookie(t *testing.T) {
 	base := "SID=a; SAPISID=b; SIDCC=old1; __Secure-1PSIDCC=old2; __Secure-1PSID=c"
 
@@ -16,53 +17,53 @@ func TestMergeSetCookie(t *testing.T) {
 	})
 	for _, want := range []string{"SIDCC=new1", "__Secure-1PSIDCC=new2"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("没刷新 %q: %s", want, got)
+			t.Errorf("did not refresh %q: %s", want, got)
 		}
 	}
-	// 没被下发的项必须原样保留 —— 丢一个就等于把登录态削掉一块
+	// Items not sent down must be kept as-is -- losing one chips a piece off the login state
 	for _, want := range []string{"SID=a", "SAPISID=b", "__Secure-1PSID=c"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("丢了 %q: %s", want, got)
+			t.Errorf("lost %q: %s", want, got)
 		}
 	}
 	if strings.Contains(got, "old1") || strings.Contains(got, "old2") {
-		t.Errorf("旧值没被替换掉: %s", got)
+		t.Errorf("old values were not replaced: %s", got)
 	}
 }
 
-// 响应里的新键要追加进来，不能丢。
+// New keys in the response must be appended, not dropped.
 func TestMergeSetCookieAddsNew(t *testing.T) {
 	got := mergeSetCookie("SID=a", []string{"__Secure-3PSIDCC=fresh; path=/"})
 	if !strings.Contains(got, "SID=a") || !strings.Contains(got, "__Secure-3PSIDCC=fresh") {
-		t.Errorf("新键没追加: %s", got)
+		t.Errorf("new key was not appended: %s", got)
 	}
 }
 
-// 删除指令（空值 + 1970 过期）不能当成新值写进去，否则会把好端端的 cookie 清空。
+// A deletion directive (empty value + 1970 expiry) must not be written in as a new value, otherwise it would wipe a perfectly good cookie.
 func TestMergeSetCookieIgnoresDeletion(t *testing.T) {
 	got := mergeSetCookie("SID=a; SIDCC=keepme",
 		[]string{"SIDCC=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/"})
 	if !strings.Contains(got, "SIDCC=keepme") {
-		t.Errorf("删除指令把值清掉了: %s", got)
+		t.Errorf("deletion directive cleared the value: %s", got)
 	}
 }
 
-// 没有 Set-Cookie 时原样返回 —— 否则每次请求都会重排一遍 cookie 串，
-// 让按内容比对的地方（poolHasCookie / --cookie-file 去重）误判成变了。
+// Return as-is when there is no Set-Cookie -- otherwise every request would reorder the cookie
+// string, making content-comparison spots (poolHasCookie / --cookie-file dedup) wrongly think it changed.
 func TestMergeSetCookieNoop(t *testing.T) {
 	base := "SID=a; SAPISID=b"
 	if got := mergeSetCookie(base, nil); got != base {
-		t.Errorf("空输入却改了串: %q", got)
+		t.Errorf("empty input but the string changed: %q", got)
 	}
 	if got := mergeSetCookie(base, []string{"garbage-without-equals"}); got != base {
-		t.Errorf("无法解析的 Set-Cookie 却改了串: %q", got)
+		t.Errorf("unparseable Set-Cookie but the string changed: %q", got)
 	}
 }
 
-// 值里带 '='（base64 补位）不能被切坏。
+// A '=' in the value (base64 padding) must not be mangled by splitting.
 func TestMergeSetCookieKeepsEquals(t *testing.T) {
 	got := mergeSetCookie("SID=a", []string{"SIDCC=AB==; path=/"})
 	if !strings.Contains(got, "SIDCC=AB==") {
-		t.Errorf("值里的等号被切坏: %s", got)
+		t.Errorf("the equals sign in the value was mangled: %s", got)
 	}
 }

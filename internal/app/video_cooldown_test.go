@@ -44,7 +44,7 @@ func withVideoAccounts(t *testing.T, n int, call func(mc ModelConfig) (*StreamRe
 }
 
 func quotaErr() error {
-	// 跟 callGemini 的包法一致：取回失败的原因被 %w 包在外层错误里。
+	// Same wrapping as callGemini: the retrieval-failure cause is wrapped in the outer error with %w.
 	return fmt.Errorf("media generation succeeded but artifact retrieval failed: %w", errVideoQuotaUsed)
 }
 
@@ -132,7 +132,7 @@ func TestVideoCooldownExpiresAndLearnsReset(t *testing.T) {
 	}
 }
 
-// 落到登录态失效的号上也在同一任务里换号；判据是错误类型，不是报错文案。
+// When it lands on an account whose login state has expired, it also switches accounts within the same job; the criterion is the error type, not the error message text.
 func TestVideoJobMovesPastASignedOutAccount(t *testing.T) {
 	var tried []int64
 	withVideoAccounts(t, 2, func(mc ModelConfig) (*StreamResult, error) {

@@ -11,8 +11,9 @@ import (
 	fhttp "github.com/bogdanfinn/fhttp"
 )
 
-// 两步 resumable，对齐浏览器抓包。也存在单次 multipart 打 content-push.googleapis.com
-// 那条路（同样能传成功），选两步只为跟浏览器一致。
+// Two-step resumable, matching the browser capture. There is also a single-shot multipart path
+// to content-push.googleapis.com (which uploads successfully too); two-step is chosen only to
+// stay consistent with the browser.
 const uploadHost = "https://push.clients6.google.com/upload/"
 
 // uploadBytes 上传原始字节并声明文件 MIME，返回引用路径（形如 /contrib_service/ttl_1d/…）。
@@ -30,10 +31,10 @@ func uploadBytes(cookie string, authuser int, proxyURL string, data []byte, file
 	}
 	pushID, pctx, err := getUploadTokens(cookie, authuser, proxyURL)
 	if err != nil {
-		return "", fmt.Errorf("取上传页面参数失败: %w", err)
+		return "", fmt.Errorf("failed to get upload page parameters: %w", err)
 	}
 	if pushID == "" {
-		return "", fmt.Errorf("页面里没有 push_id，无法上传")
+		return "", fmt.Errorf("no push_id in page, cannot upload")
 	}
 
 	base := map[string]string{
@@ -63,8 +64,8 @@ func uploadBytes(cookie string, authuser int, proxyURL string, data []byte, file
 		return h
 	}
 
-	// start 拿一次性上传 URL。body 是纯文本 "File name: xxx"——尽管 Content-Type
-	// 写的是 urlencoded，别按它去猜 body 形态。
+	// start gets a one-time upload URL. The body is plain text "File name: xxx" -- even though
+	// Content-Type says urlencoded, don't infer the body shape from it.
 	startHeaders := with(map[string]string{
 		"Content-Type":                        "application/x-www-form-urlencoded;charset=UTF-8",
 		"X-Goog-Upload-Command":               "start",
@@ -75,17 +76,17 @@ func uploadBytes(cookie string, authuser int, proxyURL string, data []byte, file
 	status, respHead, body, err := uploadPost(uploadStartURL(authuser), startHeaders,
 		[]byte("File name: "+sanitizeUploadName(filename)), proxyURL)
 	if err != nil {
-		return "", fmt.Errorf("上传 start 失败: %w", err)
+		return "", fmt.Errorf("upload start failed: %w", err)
 	}
 	if status != 200 {
-		return "", fmt.Errorf("上传 start 返回 HTTP %d: %s", status, truncate(string(body), 160))
+		return "", fmt.Errorf("upload start returned HTTP %d: %s", status, truncate(string(body), 160))
 	}
 	putURL := respHead["x-goog-upload-url"]
 	if putURL == "" {
-		return "", fmt.Errorf("上传 start 没返回 x-goog-upload-url")
+		return "", fmt.Errorf("upload start did not return x-goog-upload-url")
 	}
 
-	// 发字节并 finalize
+	// Send the bytes and finalize
 	upHeaders := with(map[string]string{
 		"Content-Type":          fileMIME,
 		"X-Goog-Upload-Command": "upload, finalize",
@@ -93,21 +94,21 @@ func uploadBytes(cookie string, authuser int, proxyURL string, data []byte, file
 	})
 	status, _, body, err = uploadPost(putURL, upHeaders, data, proxyURL)
 	if err != nil {
-		return "", fmt.Errorf("上传 finalize 失败: %w", err)
+		return "", fmt.Errorf("upload finalize failed: %w", err)
 	}
 	if status != 200 {
-		return "", fmt.Errorf("上传 finalize 返回 HTTP %d: %s", status, truncate(string(body), 160))
+		return "", fmt.Errorf("upload finalize returned HTTP %d: %s", status, truncate(string(body), 160))
 	}
-	// 响应体就是引用路径。不以 "/" 开头说明拿到的是错误页，填进 payload 服务端
-	// 未必报错，但模型看到的附件是空的。
+	// The response body is the reference path. Not starting with "/" means we got an error page;
+	// putting it into the payload may not make the server error, but the model sees an empty attachment.
 	ref := strings.TrimSpace(string(body))
 	if !strings.HasPrefix(ref, "/") {
-		return "", fmt.Errorf("上传返回的不是引用路径: %s", truncate(ref, 160))
+		return "", fmt.Errorf("upload returned a non-reference path: %s", truncate(ref, 160))
 	}
 	return ref, nil
 }
 
-// sanitizeUploadName 去掉会破坏请求体的字符——文件名原样进 start 的 body。
+// sanitizeUploadName strips characters that would break the request body -- the filename goes into start's body as-is.
 func sanitizeUploadName(name string) string {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -116,7 +117,7 @@ func sanitizeUploadName(name string) string {
 	return strings.NewReplacer("\r", "", "\n", "").Replace(name)
 }
 
-// uploadPost 走跟主请求相同的出口发 POST，响应头一起带回（start 要取 x-goog-upload-url）。
+// uploadPost sends a POST via the same egress as the main request, returning the response headers too (start needs to read x-goog-upload-url).
 func uploadPost(url string, headers map[string]string, body []byte, proxyURL string) (
 	int, map[string]string, []byte, error) {
 	if proxyURL != "" {
@@ -161,10 +162,12 @@ func uploadPost(url string, headers map[string]string, body []byte, proxyURL str
 	return resp.StatusCode, h, b, err
 }
 
-// uploadStartURL 是上传 start 那一步的地址。多号登录时要带 ?authuser=N，文件才记在
-// 第 N 个号名下；不带就记在默认号名下，第 N 个号在对话里引用它被回 1100。
-// 上传 host 不在 gemini.google.com 上，/u/N 路径用不了；实测 X-Goog-AuthUser 头、
-// 改 Referer 都不管用，只认这个 query。finalize 用的是 start 返回的地址，不用再带。
+// uploadStartURL is the address of the upload start step. With multi-account login it needs
+// ?authuser=N so the file is recorded under account N; without it the file is recorded under the
+// default account, and account N referencing it in a conversation gets a 1100.
+// The upload host is not on gemini.google.com, so the /u/N path is unusable; testing shows the
+// X-Goog-AuthUser header and changing the Referer have no effect, only this query works. finalize
+// uses the address returned by start and doesn't need it again.
 func uploadStartURL(authuser int) string {
 	if authuser > 0 {
 		return uploadHost + "?authuser=" + strconv.Itoa(authuser)

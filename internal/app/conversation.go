@@ -18,23 +18,24 @@ import (
 	"github.com/google/uuid"
 )
 
-// convState 是一路 Gemini 原生会话的状态。整条会话绑定同一个 cookie / 出口，中途不换
-// —— 换了 Gemini 就当成另一个会话，续接的 cid 失效。
+// convState is the state of one native Gemini conversation. The whole conversation is bound to the
+// same cookie / egress and doesn't switch mid-way — switching makes Gemini treat it as another
+// conversation and the continuation cid goes stale.
 type convState struct {
 	cid, rid, rcid, tok26 string
-	turn                  int    // 会话内轮次索引，填 inner[17]，逐轮 +1
-	cookie                string // 会话绑定 cookie：登录号的 cookie，或匿名 /app 拿的 session
-	sapisid               string // 登录态算 SAPISIDHASH 用；匿名为空
+	turn                  int    // in-conversation turn index, filled into inner[17], +1 each turn
+	cookie                string // conversation-bound cookie: a logged-in account's cookie, or the session from anonymous /app
+	sapisid               string // used to compute SAPISIDHASH when logged in; empty when anonymous
 	isLogin               bool
 	accountID             int64
-	authuser              int // 登录号的账号序号（/u/N）；整条会话不变，匿名为 0
+	authuser              int // the logged-in account's index (/u/N); unchanged for the whole conversation, 0 when anonymous
 	proxyID               int64
 	proxyURL              string
 	updated               time.Time
 }
 
 const (
-	// convTTL 跟导出 cookie ~2 小时寿命对齐，过期的会话状态没有复用价值。
+	// convTTL is aligned with the ~2-hour lifetime of an exported cookie; an expired conversation state has no reuse value.
 	convTTL = 90 * time.Minute
 	convMax = 4000
 )
@@ -65,7 +66,7 @@ func convTake(keys []string) (*convState, int) {
 	return nil, 0
 }
 
-// convPut 存一路会话，超量就按最旧的淘汰一批。
+// convPut stores a conversation, evicting a batch of the oldest when over capacity.
 func convPut(key string, st *convState) {
 	if key == "" {
 		return
@@ -76,7 +77,7 @@ func convPut(key string, st *convState) {
 	snapshot.updated = time.Now()
 	convStore[key] = &snapshot
 	if len(convStore) > convMax {
-		// 简单淘汰：删掉过期的；还超就删最旧的一小批。
+		// Simple eviction: delete the expired; if still over, delete a small batch of the oldest.
 		var oldestK string
 		var oldestT time.Time
 		first := true
@@ -109,7 +110,7 @@ func hashStr(s string) string {
 
 var rcidRe = regexp.MustCompile(`"(rc_[A-Za-z0-9_-]{6,})"`)
 
-// candidateID 取帧里的回复候选 id：inner[4][0][0]（rc_xxx）。
+// candidateID takes the reply candidate id from the frame: inner[4][0][0] (rc_xxx).
 func candidateID(f []interface{}) string {
 	if len(f) <= 4 {
 		return ""
@@ -128,10 +129,11 @@ func candidateID(f []interface{}) string {
 	return ""
 }
 
-// parseConvIDs 从 StreamGenerate 响应里取续接要用的四样：cid=[1][0]、rid=[1][1]、
-// tok26=帧[26]、rcid=帧[4][0][0] 的 rc_xxx（登录态续接第 3 位要用它，匿名为空）。
-// rcid 要从解开的内层 JSON 里取：外层原始串里引号是转义的（\"rc_xxx\"），
-// 正则 "(rc_…)" 匹配不上，正则只留作兜底。
+// parseConvIDs takes the four things continuation needs from the StreamGenerate response:
+// cid=[1][0], rid=[1][1], tok26=frame[26], rcid=the rc_xxx at frame[4][0][0] (the logged-in
+// continuation needs it in the 3rd position; empty when anonymous).
+// rcid must be taken from the decoded inner JSON: in the raw outer string the quotes are escaped
+// (\"rc_xxx\"), so the regex "(rc_...)" doesn't match; the regex is kept only as a fallback.
 func parseConvIDs(raw string) (cid, rid, rcid, tok26 string) {
 	for _, line := range strings.Split(raw, "\n") {
 		line = strings.TrimSpace(line)
@@ -183,9 +185,10 @@ func parseConvIDs(raw string) (cid, rid, rcid, tok26 string) {
 	return
 }
 
-// getAnonSession 匿名 GET /app 拿一份 session cookie（NID/COMPASS 等），给匿名多轮当会话
-// 载体。续接请求必须每轮带上它，否则被服务端当新会话（实测不带 0/4 通、带 4/4 通）。
-// 必须走跟正式请求同一出口。
+// getAnonSession does an anonymous GET /app to obtain a session cookie (NID/COMPASS etc.), serving
+// as the conversation carrier for anonymous multi-turn. Continuation requests must carry it every
+// turn, or the server treats it as a new conversation (measured: 0/4 without it, 4/4 with it). Must
+// go through the same egress as the real request.
 func getAnonSession(proxyURL string) (string, error) {
 	req := func() (*http.Response, io.ReadCloser, []string, error) {
 		if proxyURL != "" {
@@ -237,25 +240,28 @@ func getAnonSession(proxyURL string) (string, error) {
 		pairs = append(pairs, strings.TrimSpace(nv))
 	}
 	if len(pairs) == 0 {
-		return "", fmt.Errorf("匿名 /app 没返回 Set-Cookie")
+		return "", fmt.Errorf("anonymous /app returned no Set-Cookie")
 	}
 	return strings.Join(pairs, "; "), nil
 }
 
-// convAccountUnusableError 是会话绑定的登录号取不到 XSRF：cookie 失效或被拦。
-// 新会话据此换下一个号；续接的会话绑死在这个号上，只能报错。
+// convAccountUnusableError means the conversation-bound logged-in account couldn't get an XSRF
+// token: the cookie expired or was blocked. A new conversation moves on to the next account; a
+// continuation is bound to this account and can only report the error.
 type convAccountUnusableError struct {
 	AccountID int64
 	Err       error
 }
 
-func (e *convAccountUnusableError) Error() string { return "取 XSRF 失败: " + e.Err.Error() }
+func (e *convAccountUnusableError) Error() string { return "failed to get XSRF: " + e.Err.Error() }
 func (e *convAccountUnusableError) Unwrap() error { return e.Err }
 
-// convXSRF 给登录态会话取 XSRF，失败时的处理跟单轮路径（gemini.go 挑号那段）一致：
-// 先强制轮转一次再重取，救回来就把新 cookie 换进会话；救不回来且是 cookie 的错
-// （xsrfErrBlamesCookie）就记一次失败。之前这里失败直接返回，不计数也不换号，
-// 开着 multi_turn 时死号的 fail_count 永远是 0、一直显示健康，新会话每次轮到它都失败。
+// convXSRF gets the XSRF token for a logged-in conversation, handling failure the same way as the
+// single-turn path (the account-picking part of gemini.go): force one rotation and retry; if that
+// recovers, swap the new cookie into the conversation; if not and the cookie is to blame
+// (xsrfErrBlamesCookie), record one failure. Previously a failure here just returned, with no
+// count and no account switch, so with multi_turn on a dead account's fail_count stayed 0 and it
+// kept showing healthy, failing every new conversation that landed on it.
 func convXSRF(conv *convState, proxyURL string) (string, error) {
 	tok, err := getXSRF(conv.cookie, conv.authuser, proxyURL)
 	if err == nil {
@@ -265,7 +271,7 @@ func convXSRF(conv *convState, proxyURL string) (string, error) {
 		if _, _, rerr := rotateAccount(*acct); rerr == nil {
 			if fresh := accountByID(conv.accountID); fresh != nil {
 				if tok2, err2 := getXSRF(fresh.Cookie, fresh.AuthUser, proxyURL); err2 == nil {
-					logf("[cookie] 账号 #%d 轮转后恢复可用", fresh.ID)
+					logf("[cookie] account #%d usable again after rotation", fresh.ID)
 					conv.cookie = fresh.Cookie
 					conv.sapisid = extractSAPISID(fresh.Cookie)
 					return tok2, nil
@@ -276,13 +282,14 @@ func convXSRF(conv *convState, proxyURL string) (string, error) {
 	if xsrfErrBlamesCookie(err) {
 		markCookieByStatus(conv.accountID, 401, err.Error())
 	}
-	logf("[conv] 账号 #%d 不可用：%v", conv.accountID, err)
+	logf("[conv] account #%d unusable: %v", conv.accountID, err)
 	return "", &convAccountUnusableError{AccountID: conv.accountID, Err: err}
 }
 
-// streamGenerateConv 发一路会话的一轮。turn==0 是首轮（建会话），>0 是续接（只发新消息）。
-// 整条会话绑定 conv.cookie / conv.proxyID，中途不换号不换出口。成功后回填 conv 的
-// cid/rid/rcid/tok26 和 turn+1，供下一轮续接。
+// streamGenerateConv sends one turn of a conversation. turn==0 is the first turn (creates the
+// conversation), >0 is continuation (sends only the new message). The whole conversation is bound
+// to conv.cookie / conv.proxyID and switches neither account nor egress mid-way. On success it
+// backfills conv's cid/rid/rcid/tok26 and turn+1 for the next continuation.
 func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	onDelta, onReasoning func(string)) (*StreamResult, error) {
 	p, slotOK, slotErr := acquireSlot(conv.proxyID)
@@ -293,22 +300,24 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	proxyURL := p.URL
 	pickedOK := p.ID > 0
 
-	// 首轮定出口；续接沿用会话原出口（acquireSlot 已优先，但拿不到原出口时只能换，
-	// 换了续接大概率失败，靠调用方回退到全量重发兜底）。
+	// The first turn fixes the egress; continuation reuses the conversation's original egress
+	// (acquireSlot already prefers it, but if the original egress can't be obtained it has to
+	// switch, which likely fails the continuation, backstopped by the caller falling back to a full
+	// resend).
 	if conv.turn == 0 {
 		conv.proxyID = p.ID
 		conv.proxyURL = proxyURL
-		// 匿名首轮：没有登录 cookie，就地拿一份 session cookie 当会话载体。
+		// Anonymous first turn: with no login cookie, obtain a session cookie on the spot as the conversation carrier.
 		if conv.cookie == "" && !conv.isLogin {
 			c, err := getAnonSession(proxyURL)
 			if err != nil {
-				return &StreamResult{ProxyID: p.ID, ProxyName: p.Name}, fmt.Errorf("建匿名会话失败: %w", err)
+				return &StreamResult{ProxyID: p.ID, ProxyName: p.Name}, fmt.Errorf("failed to create anonymous session: %w", err)
 			}
 			conv.cookie = c
 		}
 	}
 
-	// 登录态每轮要带 at（XSRF）；匿名不要。
+	// When logged in, every turn must carry at (XSRF); anonymous doesn't.
 	xsrf := ""
 	if conv.isLogin && conv.cookie != "" {
 		tok, err := convXSRF(conv, proxyURL)
@@ -324,7 +333,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	if conv.turn == 0 {
 		inner[2] = []interface{}{"", "", "", nil, nil, nil, nil, nil, nil, ""}
 	} else {
-		// 续接：[cid, rid, rcid(登录)/""(匿名), null×6, tok26]
+		// Continuation: [cid, rid, rcid(logged-in)/""(anonymous), null×6, tok26]
 		inner[2] = []interface{}{conv.cid, conv.rid, conv.rcid,
 			nil, nil, nil, nil, nil, nil, conv.tok26}
 	}
@@ -388,7 +397,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 					return err
 				}
 			}
-			// 出错话术在吐给客户端之前拦下，中断读取走重试（见 gemini.go 同一处）。
+			// Intercept the failure message before it's streamed to the client, abort the read and retry (see the same spot in gemini.go).
 			if failureReplyInLine(line) {
 				return errUpstreamFailureReply
 			}
@@ -420,7 +429,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 				conv.cookie = merged
 			}
 		}
-		// 降级：同一个号重试还是降级，直接交给上层（见 gemini.go 同一处）。
+		// Downgrade: a retry on the same account still downgrades, so hand it straight to the upper layer (see the same spot in gemini.go).
 		var mde *ModelDowngradedError
 		if errors.As(err, &mde) {
 			return &StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID,
@@ -429,13 +438,13 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 		}
 		if err != nil || statusCode != 200 || !hasContentFrame(string(raw)) {
 			if err == nil && statusCode == 200 {
-				lastErr = fmt.Errorf("续接无内容帧（会话可能已失效，raw %d 字节）", len(raw))
+				lastErr = fmt.Errorf("continuation returned no content frame (session may be stale, raw %d bytes)", len(raw))
 			} else if err != nil {
 				lastErr = err
 			} else {
 				lastErr = fmt.Errorf("upstream HTTP %d: %s", statusCode, truncate(string(raw), 160))
 			}
-			// 出错话术跟出口无关，不记进代理健康度
+			// The failure message is unrelated to the egress, so don't record it against proxy health
 			if pickedOK && !errors.Is(err, errUpstreamFailureReply) {
 				recordProxyResult(p.ID, false, lastErr.Error())
 			}
@@ -443,7 +452,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 				break
 			}
 			if !retryAfterTimeout(err) {
-				logf("上游超时，retry_on_timeout 关着，不再重试: %v", err)
+				logf("upstream timeout, retry_on_timeout off, not retrying: %v", err)
 				break
 			}
 			if attempt < rtCfg().RetryAttempts-1 {
@@ -454,7 +463,8 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 			}
 			continue
 		}
-		// 非流式没有 lineCB，在这里补判出错话术。续接状态还没回填，重发仍接在上一轮后面。
+		// Non-streaming has no lineCB, so detect the failure message here. The continuation state
+		// isn't backfilled yet, so a resend still follows on from the previous turn.
 		if hasFailureReply(string(raw)) {
 			lastErr = errUpstreamFailureReply
 			if tracker.emitted != "" || rtracker.emitted != "" {
@@ -466,7 +476,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 			}
 			continue
 		}
-		// 成功：回填续接状态。
+		// Success: backfill the continuation state.
 		cid, rid, rcid, tok26 := parseConvIDs(string(raw))
 		if cid != "" {
 			conv.cid = cid
@@ -477,7 +487,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 		if rcid != "" {
 			conv.rcid = rcid
 		}
-		conv.tok26 = tok26 // 每轮更新（可能为空）
+		conv.tok26 = tok26 // updated every turn (may be empty)
 		conv.turn++
 		if pickedOK {
 			recordProxyResult(p.ID, true, "")
@@ -500,11 +510,15 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	return &StreamResult{ProxyID: p.ID, ProxyName: p.Name, AccountID: conv.accountID}, lastErr
 }
 
-// callGeminiConv 是多轮开启时的入口：按历史前缀识别续接。
-//   - 命中已知历史前缀 → 发全部新增消息（user 或 tool 结果），历史留服务端。
-//   - 没命中 → 新建会话，首轮发全量拼接的历史（含 tools 指令，把当前上下文交给服务端）。
+// callGeminiConv is the entry point when multi-turn is enabled: it recognizes continuation by the
+// history prefix.
+//   - Known history-prefix hit -> send all newly added messages (user or tool results), keeping
+//     the history server-side.
+//   - No hit -> create a new conversation, first turn sends the full concatenated history
+//     (including the tools instruction, handing the current context to the server).
 //
-// 支持 tools（续接里也解析 ```tool_call``` 围栏）；图片走原单轮路径（callGemini）。
+// Supports tools (continuation also parses the ```tool_call``` fence); images go through the
+// original single-turn path (callGemini).
 func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 	tools []map[string]interface{}, toolChoice interface{},
 	onDelta, onReasoning func(string), options ...conversationOptions) (string, []ToolCall, *StreamResult, error) {
@@ -519,27 +533,32 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 
 	var prompt string
 	if fresh {
-		// 首轮带上 tools 指令：模型要靠它知道怎么吐 tool_call 围栏，续接轮不再重发
-		//（指令已在服务端首轮历史里）。
+		// The first turn carries the tools instruction: the model needs it to know how to emit the
+		// tool_call fence; continuation turns don't resend it (the instruction is already in the
+		// server-side first-turn history).
 		prompt, _ = messagesToPrompt(messages, tools, toolChoice)
-		logf("[conv] 新会话，首轮发 %d 字节（tools=%d）", len(prompt), len(tools))
+		logf("[conv] new session, first turn sends %d bytes (tools=%d)", len(prompt), len(tools))
 	} else {
 		prompt = buildPrompt(messages[prefixLen:], nil, nil)
-		logf("[conv] 续接命中 turn=%d，只发 %d 字节（新增 %d 条消息，历史留服务端）", conv.turn, len(prompt), len(messages)-prefixLen)
+		logf("[conv] continuation hit turn=%d, sending only %d bytes (%d new messages, history kept server-side)", conv.turn, len(prompt), len(messages)-prefixLen)
 	}
 
-	// strict_model 换号只对新会话做：续接的会话绑死在原来的号上，降级了只记冷却、
-	// 报错作废这路会话，客户端重试时当新会话全量重发，自然挑到别的号。
+	// strict_model account switching is only done for a new conversation: a continuation
+	// conversation is locked to its original account, so on a downgrade we only record cooldown and
+	// error out to invalidate this conversation; the client's retry resends in full as a new
+	// conversation and naturally picks another account.
 	exclude := map[int64]bool{}
 	var res *StreamResult
 	var err error
 	for try := 0; try < maxCookieTries; try++ {
 		if fresh {
 			conv = &convState{}
-			// 有 cookie 池就用登录号（能力更全），否则匿名（首轮就地拿 session cookie）。
-			// #20 匿名优先：模型不需要登录态时不占号（多轮已被 gate 限成无图无工具，附件
-			// 恒无，所以第二个参数传 false）。必须在调用前短路：挑号会更新
-			// last_used_at，调了不用等于白占一轮。
+			// With a cookie pool, use a logged-in account (fuller capabilities), otherwise anonymous
+			// (first turn obtains a session cookie on the spot).
+			// #20 anon-first: when the model doesn't need login state, don't tie up an account
+			// (multi-turn is already gated to no-image no-tools, and attachments are always absent,
+			// so the second argument is false). Must short-circuit before the call: picking an
+			// account updates last_used_at, and picking without using wastes a turn.
 			if !anonFirstEligible(mc, false) {
 				a, _, perr := pickAccountForModel(mc, exclude)
 				if perr != nil {
@@ -550,7 +569,7 @@ func callGeminiConv(messages []map[string]interface{}, mc ModelConfig,
 					}
 					var last *ModelDowngradedError
 					if try > 0 && errors.As(err, &last) {
-						// 换号时已经没号可挑：报上一个号真实的降级，补上解冻时间
+						// No account left to pick when switching: report the previous account's real downgrade, filling in the thaw time
 						last.RetryAfter = perr.(*ModelDowngradedError).RetryAfter
 						break
 					}

@@ -1,13 +1,14 @@
 package app
 
-// /v1/videos —— OpenAI（Sora）形状的异步视频生成端点。
+// /v1/videos —— OpenAI(Sora)-shaped async video generation endpoint.
 //
-// gemini 视频要几十秒到几分钟，同步阻塞一个 HTTP 请求不现实，所以照 OpenAI Sora 那套走异步：
-//   POST /v1/videos               建任务，立即返回 {id, status:"queued"}
-//   GET  /v1/videos/{id}          轮询状态 queued|in_progress|completed|failed
-//   GET  /v1/videos/{id}/content  完成后下 MP4
-// 底层复用 callGemini（跟 /v1/chat/completions 里 model=gemini-video 同一条链），
-// 只是把「阻塞等结果」挪到后台 goroutine，前台立即返 id。
+// gemini video takes tens of seconds to minutes; synchronously blocking a single HTTP request is
+// impractical, so it goes async the way OpenAI Sora does:
+//   POST /v1/videos               creates a job, immediately returns {id, status:"queued"}
+//   GET  /v1/videos/{id}          polls status queued|in_progress|completed|failed
+//   GET  /v1/videos/{id}/content  downloads the MP4 once complete
+// Underneath it reuses callGemini (the same chain as model=gemini-video in /v1/chat/completions),
+// just moving the "block and wait for the result" onto a background goroutine and returning the id immediately up front.
 
 import (
 	"encoding/json"
@@ -35,14 +36,16 @@ type videoJob struct {
 	Account     string  `json:"account,omitempty"` // pool account that made it (label)
 	Seconds     float64 `json:"seconds,omitempty"`
 
-	mp4  []byte // 完成后的视频字节，不进 JSON
+	mp4  []byte // finished video bytes, not serialized to JSON
 	mime string
+
+	client *ClientInfo // caller captured at submit time; the job records after the request returns
 
 	// Where the video lives upstream, needed to extend it (same account + conversation).
 	accountID      int64
 	cid, rid, rcid string
 	turn           int // this job's turn index in the conversation (first = 0)
-	// 生成时 temporary_chat 和 auto_delete_conversation 都关着，会话才留在账号里、才能续写。
+	// At generation time both temporary_chat and auto_delete_conversation are off, so the conversation stays in the account and can be continued.
 	convKept bool
 }
 
@@ -53,7 +56,7 @@ var (
 
 func putVideoJob(j *videoJob) {
 	videoJobsMu.Lock()
-	// 顺手清掉 2 小时前的旧任务，别让内存里越堆越多。
+	// Clean up jobs older than 2 hours along the way, so they don't pile up in memory.
 	cutoff := time.Now().Unix() - 2*3600
 	for id, old := range videoJobs {
 		if old.CreatedAt < cutoff {
@@ -78,7 +81,7 @@ func getVideoJob(id string) *videoJob {
 	return videoJobs[id]
 }
 
-// handleCreateVideo 处理 POST /v1/videos。
+// handleCreateVideo handles POST /v1/videos.
 func handleCreateVideo(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, 405, map[string]any{"error": map[string]string{"message": "method not allowed"}})
@@ -125,8 +128,9 @@ func handleCreateVideo(w http.ResponseWriter, r *http.Request) {
 	if model == "" {
 		model = "gemini-video"
 	}
-	// 校验模型确实是视频模型（查基础配置，不用 resolveModel —— 它无 cookie 时对登录态模型
-	// 直接返「需要 cookie」错，那个错该留给 job 里报，别在这一步糊成「不是视频模型」）。
+	// Verify the model really is a video model (check the base config, not resolveModel -- when
+	// there's no cookie it returns a "cookie required" error for login-state models, and that
+	// error should be reported inside the job, not muddled into "not a video model" at this step).
 	if base, ok := Models[model]; !ok || base.Tool != toolVideo {
 		writeJSON(w, 400, map[string]any{"error": map[string]string{
 			"message": "model must be a video model (gemini-video)", "type": "invalid_request_error"}})
@@ -160,11 +164,11 @@ func handleCreateVideo(w http.ResponseWriter, r *http.Request) {
 			"retry_after": retryAfterSeconds(reset)}})
 		return
 	}
-	writeJSON(w, 200, videoJobView(startVideoJob(model, prompt, size, images)))
+	writeJSON(w, 200, videoJobView(startVideoJob(model, prompt, size, images, captureClient(r))))
 }
 
-// startVideoJob 建一个视频任务并在后台跑，立即返回（status=queued）。
-func startVideoJob(model, prompt, size string, images []pendingUpload) *videoJob {
+// startVideoJob creates a video job, runs it in the background, and returns immediately (status=queued).
+func startVideoJob(model, prompt, size string, images []pendingUpload, ci *ClientInfo) *videoJob {
 	j := &videoJob{
 		Size:      size,
 		ID:        "video_" + randHex(16),
@@ -173,6 +177,7 @@ func startVideoJob(model, prompt, size string, images []pendingUpload) *videoJob
 		Status:    "queued",
 		CreatedAt: time.Now().Unix(),
 		Prompt:    prompt,
+		client:    ci,
 	}
 	putVideoJob(j)
 	go runVideoJob(j, images)
@@ -215,7 +220,7 @@ func inputReferenceSrc(v any) string {
 	return ""
 }
 
-// runVideoJob 后台跑视频生成，结果写回 job。
+// runVideoJob runs video generation in the background and writes the result back to the job.
 func runVideoJob(j *videoJob, images []pendingUpload) {
 	runVideoJobWith(j, images, 0, nil)
 }
@@ -259,17 +264,17 @@ func runVideoJobWith(j *videoJob, images []pendingUpload, pin int64, cont *ConvR
 		videoJobsMu.Unlock()
 	}
 	if err != nil {
-		recordRequest("videos", j.Model, j.Prompt, "", res, 502, err.Error(), false)
+		recordRequest("videos", j.Model, j.Prompt, "", res, 502, err.Error(), false, j.client)
 		finishVideoJob(j, nil, "", err.Error())
 		return
 	}
 	if res == nil || len(res.Artifacts) == 0 {
-		recordRequest("videos", j.Model, j.Prompt, "", res, 502, "no video produced", false)
+		recordRequest("videos", j.Model, j.Prompt, "", res, 502, "no video produced", false, j.client)
 		finishVideoJob(j, nil, "", "no video produced")
 		return
 	}
 	a := res.Artifacts[0]
-	recordRequest("videos", j.Model, j.Prompt, "", res, 200, "", false)
+	recordRequest("videos", j.Model, j.Prompt, "", res, 200, "", false, j.client)
 	finishVideoJob(j, a.Data, a.Mime, "")
 }
 
@@ -297,7 +302,7 @@ func callOnVideoAccount(j *videoJob, mc ModelConfig, images []pendingUpload) (*S
 		}
 		if errors.Is(err, errVideoQuotaUsed) {
 			markVideoExhausted(acct.ID, videoQuotaReset(err))
-			logf("[video] %s: 账号 #%d 额度用完，换下一个账号", j.ID, acct.ID)
+			logf("[video] %s: account #%d quota exhausted, switching to next account", j.ID, acct.ID)
 			continue
 		}
 		var pinned *pinnedAccountError
@@ -332,7 +337,7 @@ func finishVideoJob(j *videoJob, mp4 []byte, mime, errStr string) {
 	j.Status = "completed"
 }
 
-// handleExtendVideo 处理 POST /v1/videos/{id}/extend: continue a finished video in its
+// handleExtendVideo handles POST /v1/videos/{id}/extend: continue a finished video in its
 // own Gemini conversation (like replying "continue…" to the video in the web app).
 // Runs on the same account that made the parent; that account's quota is used.
 func handleExtendVideo(w http.ResponseWriter, r *http.Request, parentID string) {
@@ -370,8 +375,9 @@ func handleExtendVideo(w http.ResponseWriter, r *http.Request, parentID string) 
 		writeJSON(w, 409, map[string]any{"error": map[string]string{"message": "parent video is " + status + "; only completed videos can be extended", "type": "invalid_request_error"}})
 		return
 	}
-	// 用户开的开关优先：临时对话不留会话、自动删会话出完就删，两种情况父会话都不在了，
-	// 发出去只会在一条不存在的会话上白扣一次额度。
+	// The user's toggles take priority: temporary chat keeps no conversation, and auto-delete
+	// deletes the conversation right after generation; in both cases the parent conversation is
+	// gone, so sending this would just waste one quota unit on a nonexistent conversation.
 	if !kept {
 		writeJSON(w, 409, map[string]any{"error": map[string]string{"message": "parent video's conversation was not kept upstream " +
 			"(temporary_chat or auto_delete_conversation was on when it was made); extending needs both off", "type": "invalid_request_error"}})
@@ -390,6 +396,7 @@ func handleExtendVideo(w http.ResponseWriter, r *http.Request, parentID string) 
 		Prompt:      prompt,
 		Size:        size,
 		RemixedFrom: parentID,
+		client:      captureClient(r),
 		turn:        turn + 1,
 	}
 	putVideoJob(j)
@@ -423,7 +430,7 @@ func mp4Duration(b []byte) float64 {
 	return float64(dur) / float64(ts)
 }
 
-// handleVideoItem 处理 GET /v1/videos/{id} 和 /v1/videos/{id}/content。
+// handleVideoItem handles GET /v1/videos/{id} and /v1/videos/{id}/content.
 func handleVideoItem(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/v1/videos/")
 	parts := strings.SplitN(rest, "/", 2)

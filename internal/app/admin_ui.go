@@ -15,13 +15,14 @@ func handleAdminUI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "embed error", 500)
 		return
 	}
-	// 面板里的地址全是相对的，好让它在反代的子路径下（example.com/gemini/admin）
-	// 也能用。相对地址是按**文档 URL 的目录**解析的，所以 /admin 和 /admin/ 会解析
-	// 出不同结果 —— 前者的目录是上一层。统一重定向到带斜杠那个形式。
+	// All addresses in the panel are relative, so it also works under a reverse-proxy subpath
+	// (example.com/gemini/admin). A relative address is resolved against **the document URL's
+	// directory**, so /admin and /admin/ resolve differently — the former's directory is one level
+	// up. Redirect uniformly to the trailing-slash form.
 	//
-	// Location 必须是相对值：写成 "/admin/" 的话，反代下浏览器会跳到站点根的
-	// /admin/，前缀 /gemini 就丢了。这里不用 http.Redirect —— 它会把相对目标
-	// 按请求路径展开成绝对路径，正好毁掉这一点。
+	// Location must be a relative value: writing "/admin/" would, under a reverse proxy, send the
+	// browser to the site root's /admin/, losing the /gemini prefix. http.Redirect is not used here —
+	// it expands a relative target into an absolute path against the request path, which destroys exactly this.
 	path := r.URL.Path
 	if path == "/admin" {
 		w.Header().Set("Location", "admin/")

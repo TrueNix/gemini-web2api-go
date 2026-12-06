@@ -1,6 +1,6 @@
-# 更新日志
+# Changelog
 
-本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+This project follows [Semantic Versioning](https://semver.org/).
 
 ## 4.36.0
 
@@ -203,741 +203,730 @@ Auto（3.5 Flash-Lite）/ 4 Hydrogen / 4 Neon / 4 Carbon。
 
 ## 4.29.0
 
-2026-11 上游 Gemini 网页端换了一轮模型，这版跟着改。实测：付费号的模型选择器里只剩 3.5 Flash-Lite / 4 Hydrogen /
-4 Carbon；登录号（免费号也是）请求 Flash 路由回报的是 4 Hydrogen；匿名请求 Flash 路由回报的是 3.5 Flash-Lite。
+In 2026-11 the upstream Gemini web app reshuffled its models, and this release follows suit. Measured: a paid account's model picker now lists only 3.5 Flash-Lite / 4 Hydrogen /
+4 Carbon; a signed-in account (free accounts too) requesting the Flash route reports 4 Hydrogen; an anonymous request on the Flash route reports 3.5 Flash-Lite.
 
-### 新增
+### Added
 
-- **`gemini-4-hydrogen` / `gemini-4-hydrogen-thinking`（#74、#77，PR #76，@georgelichen）**。跟原来的 3.8 Flash
-  是同一条路由，上游原地改了名。**免费号也能用**，只是免费号的思考版没有 High 档。
-- **`gemini-4-carbon`**：上游把 4 Argon 改名成了 4 Carbon，`gemini-4-argon` 及其思考版照样能用，是同一条路由。
+- **`gemini-4-hydrogen` / `gemini-4-hydrogen-thinking` (#74, #77, PR #76, @georgelichen)**. Same route as the former 3.8 Flash;
+  upstream renamed it in place. **Free accounts work too**, only the free-account thinking variant has no High tier.
+- **`gemini-4-carbon`**: upstream renamed 4 Argon to 4 Carbon; `gemini-4-argon` and its thinking variant still work, on the same route.
 
-### 修复
+### Fixed
 
-- **4 Carbon / 4 Argon 请求卡到超时（PR #71，@plxzy）**。请求里补了浏览器会发的几个参数，起作用的是其中一个，
-  Ultra 号上实测带它 15/15 成功、不带只有 9/27。**代价**：这个参数会关掉思考档，`gemini-4-argon-thinking` 现在回答的是
-  普通档。先保证不卡，两者兼得的办法还在找。
-- **开着 `strict_model` 时，Argon 和 3.6 Flash 的每个请求都被判成降级**。上游改名后它们回报的是 `4 Carbon` / `4 Hydrogen`，
-  现在改名前后的名字互认。匿名请求 `gemini-3.6-flash` 拿到的是 3.5 Flash-Lite，开着 `strict_model` 时仍判降级。
+- **4 Carbon / 4 Argon requests hanging until timeout (PR #71, @plxzy)**. The request now includes several parameters the browser sends; one of them is what matters —
+  on an Ultra account, measured 15/15 success with it and only 9/27 without. **Cost**: this parameter disables the thinking tier, so `gemini-4-argon-thinking` now answers at the
+  normal tier. Not hanging comes first; a way to have both is still being worked on.
+- **With `strict_model` on, every Argon and 3.6 Flash request was judged a downgrade**. After the upstream rename they report `4 Carbon` / `4 Hydrogen`,
+  so now the pre- and post-rename names accept each other. An anonymous `gemini-3.6-flash` request gets 3.5 Flash-Lite, which is still judged a downgrade with `strict_model` on.
 
-### 变更
+### Changed
 
-- **`gemini-3.1-pro` / `gemini-3.1-pro-thinking` 下线**。上游已经不提供 3.1 Pro：免费号请求会卡到超时，付费号会被换成
-  3.5 Flash-Lite。现在不再发给上游，直接返回 400 说明原因和替代（`gemini-4-hydrogen` / `gemini-4-carbon`），也不出现在
-  模型列表里。默认模型设成了 3.1 Pro 的，启动时自动改成 `gemini-3.6-flash` 并打一行日志，面板里存的其余设置不受影响。
-- **`gemini-3.6-flash` 实际拿到的模型变了**：匿名是 3.5 Flash-Lite，挂 cookie 是 4 Hydrogen。名字没改，免得老配置失效。
-- 两份 README 的模型表按实测重写。
+- **`gemini-3.1-pro` / `gemini-3.1-pro-thinking` retired**. Upstream no longer offers 3.1 Pro: a free account's request hangs until timeout, a paid account's is switched to
+  3.5 Flash-Lite. These are no longer sent upstream; they return a 400 explaining the reason and the alternatives (`gemini-4-hydrogen` / `gemini-4-carbon`) and no longer appear in
+  the model list. If the default model was set to 3.1 Pro, it is switched to `gemini-3.6-flash` at startup with a log line; the rest of the settings stored in the panel are unaffected.
+- **What `gemini-3.6-flash` actually gets has changed**: 3.5 Flash-Lite anonymously, 4 Hydrogen with a cookie. The name is unchanged so old configs don't break.
+- Both READMEs' model tables rewritten per measurement.
 
 ## 4.28.1
 
-### 修复
+### Fixed
 
-- **回复只有一个解析不了的 tool_call 块时返回 200 + `content: null`（#72）**。模型把工具调用的 JSON 写坏、或者没写工具名时，
-  去掉这个块后正文为空、也没有工具调用，之前照样回 200，客户端看不出请求失败了。现在直接返回错误，
-  跟多轮续接（`multi_turn`）原来的处理一致。
-- **日志里出现「SIDCC 保活失败: RotateCookies 返回 HTTP 429」（#73）**。这是 Google 对 SIDCC 那条保活限流，
-  同一轮里 `__Secure-1PSIDTS` 照常换发，号没有问题。现在遇到 429 按响应里给的时间（#73 里是 600 秒）暂停这个号的 SIDCC 保活，
-  日志改成一条「被限流，N 秒内不再请求」，不再每轮报失败。
-- **新协议（`web_channel`）连接失败时，错误信息里带着完整请求 URL**。握手 URL 里有 `SAPISIDHASH` 授权头和 API key，
-  会进日志、请求记录和返回给客户端的错误。现在错误里只保留路径，查询串换成 `<redacted>`。
+- **A reply with only an unparseable tool_call block returned 200 + `content: null` (#72)**. When the model wrote broken tool-call JSON, or omitted the tool name,
+  the body after removing that block was empty with no tool call, yet it still returned 200, so the client couldn't tell the request had failed. It now returns an error outright,
+  consistent with how multi-turn continuation (`multi_turn`) already handled it.
+- **"SIDCC keepalive failed: RotateCookies returned HTTP 429" appearing in the log (#73)**. This is Google rate-limiting the SIDCC keepalive;
+  in the same round `__Secure-1PSIDTS` is still rotated as usual, and the account is fine. On a 429 it now pauses that account's SIDCC keepalive for the time the response gives (600 seconds in #73),
+  and the log becomes a single line "rate-limited, no requests for N seconds" instead of reporting a failure every round.
+- **When the new protocol (`web_channel`) connection failed, the error carried the full request URL**. The handshake URL contains the `SAPISIDHASH` authorization header and the API key,
+  which would land in the log, the request record, and the error returned to the client. The error now keeps only the path, with the query string replaced by `<redacted>`.
 
 ## 4.28.0
 
-### 新增
+### Added
 
-- **「超时后重试」开关（`retry_on_timeout`，#70）**。上游等满「上游超时」还没回完时，原来会按重试次数再发，
-  一个请求最坏要等「超时 × 重试次数」，超长输入或 Argon 下能拖十几分钟。关掉后超时直接报错，其他失败照常重试。
-  默认开，跟之前行为一致。
-- **流式保活（`stream_keepalive_sec`，#70）**。流式请求在等上游出字时，连续这么多秒没写东西就发一次保活，
-  防止前面的 nginx / Cloudflare / newapi 等中间层因连接空闲回 504。默认 0（关），建议 15。代价：开流后再失败只能
-  在流里报错，拿不到 502/429 状态码；秒级就失败的请求不受影响。非流式请求无效。
+- **"Retry after timeout" switch (`retry_on_timeout`, #70)**. When the upstream timeout elapses without the response finishing, it used to resend up to the retry count,
+  so one request could wait at worst "timeout × retry attempts", which drags out to tens of minutes with very long input or on Argon. With it off, a timeout errors immediately; other failures are retried as usual.
+  On by default, matching previous behavior.
+- **Stream keepalive (`stream_keepalive_sec`, #70)**. While a streaming request waits for the upstream to produce tokens, a keepalive is sent after this many consecutive seconds of writing nothing,
+  so an intermediate layer in front (nginx / Cloudflare / newapi) doesn't answer 504 on an idle connection. Default 0 (off), 15 recommended. Cost: once the stream is open, a later failure can only be reported
+  inside the stream, with no 502/429 status code; requests that fail within seconds are unaffected. It does nothing for non-streaming requests.
 
-### 修复
+### Fixed
 
-- **新版 `google-genai` SDK 调用 404**。3.x 配自定义 `base_url` 时默认请求 `/v1/models/{model}:generateContent`
-  而不是 `/v1beta`，现在两种路径都支持，README 里的示例不用改。
+- **The new `google-genai` SDK calling 404**. With a custom `base_url`, 3.x requests `/v1/models/{model}:generateContent`
+  by default instead of `/v1beta`; both paths are now supported, and the README examples don't need to change.
 
 ## 4.27.1
 
-### 修复
+### Fixed
 
-- **回答偶尔是一句固定的出错话术（#68）**。上游有时回 HTTP 200，正文却是「I seem to be encountering an error…」
-  「Sorry, something went wrong…」「我只是一个语言模型…」这类固定句子，之前被当正常回答返回。这是上游偶发失败，
-  跟账号、模型、新老协议都无关；现在能识别出来并自动重试，流式在吐字之前就拦下。多轮续接（`multi_turn`）也一样。
-- **工具调用的参数变成 `null`（#69）**。模型没写 `arguments`、把参数写在 `parameters` / `input` 里或平铺在外层、
-  或者把参数写成一段 JSON 字符串时，之前会发出 `"arguments": "null"`（客户端报「must be a JSON object」中断），
-  或者整个调用被丢掉、只剩正文。现在参数一律整理成 JSON 对象，取不到就给 `{}`；没写工具名的调用不再发出。
-  `/v1beta` 原生接口的 `functionCall.args` 随之修好。
-- **回答里夹着 `<ElicitationsGroup>`、`<Sequence>`、`<Carousel>` 等标签**。上游近期开始在正文里直接写网页端的
-  卡片组件，匿名和登录态都有。现在转成 Markdown：步骤卡片变成带序号的小标题，视频轮播变成视频链接列表，
-  清单变成任务列表，追问建议变成列表。流式同样处理，代码块里的标签不动。
-- **生图回复里多一行打不开的 `http://googleusercontent.com/image_generation_content/0_N`**。这是网页上放图片的占位，
-  现在去掉了，图片照旧附在末尾。
+- **Occasionally the answer was a fixed error phrase (#68)**. Upstream sometimes returns HTTP 200 with a body that is a canned sentence like "I seem to be encountering an error…",
+  "Sorry, something went wrong…" or "I'm just a language model…", which used to be returned as a normal answer. This is a transient upstream failure,
+  unrelated to the account, model, or old/new protocol; it is now detected and retried automatically, and in streaming it is caught before any token is emitted. Multi-turn continuation (`multi_turn`) is handled the same way.
+- **Tool-call arguments becoming `null` (#69)**. When the model omitted `arguments`, put the parameters in `parameters` / `input` or flattened them at the top level,
+  or wrote the parameters as a JSON string, it used to emit `"arguments": "null"` (the client errors "must be a JSON object" and aborts),
+  or the whole call was dropped leaving only the body. Arguments are now always normalized into a JSON object, defaulting to `{}` when none can be found; a call with no tool name is no longer emitted.
+  `functionCall.args` in the `/v1beta` native API is fixed along with it.
+- **Answers with `<ElicitationsGroup>`, `<Sequence>`, `<Carousel>` and other tags mixed in**. Upstream recently started writing the web app's
+  card components directly into the body, both anonymously and signed-in. These are now converted to Markdown: step cards become numbered sub-headings, video carousels become lists of video links,
+  checklists become task lists, and follow-up suggestions become lists. Streaming is handled the same way, and tags inside code blocks are left alone.
+- **An unopenable extra line `http://googleusercontent.com/image_generation_content/0_N` in image-generation replies**. This is the web page's image placeholder,
+  now removed; the image is still attached at the end as before.
 
 ## 4.27.0
 
-### 新增
+### Added
 
-- **多账号登录的「账号序号」（#59）**。同一个浏览器里登了多个 Google 号时，导出的那串 cookie 能当其中任何一个号用，
-  选哪个号由请求地址决定；之前一律落在默认号上，订阅在别的号上时付费模型会被静默降级成 3.5 Flash-Lite，
-  「检测」却显示有效。现在 Cookie 池每条可以填「账号序号」（那个号的 Gemini 地址栏 `/u/1/` 就填 1），
-  对话、看图和长文本附件的上传、生图/音乐/视频的产物下载、会话列表/删除都会落到这个号上。同一串 cookie 可以导入多次、
-  各填各的序号，当几个号用。管理接口 `POST/PATCH /admin/api/cookies` 新增 `authuser` 字段。
-- **生图下载原图 / 放大（#62）**。新开关 `image_upscale`（面板「设置」→「生图下载原图/放大」，默认关）。
-  打开后生成的图照网页「下载」按钮那样取：Ultra 号的图放大到宽高各 2 倍（1376×768 → 2752×1536），
-  普通号拿到未重新压缩的原始文件（尺寸不变，约 0.8MB，默认那张约 0.2MB）。取不到就退回默认那张，不重新生成。
-- **新协议 processSession（#43）**。新开关 `web_channel`（面板「设置」→「新协议（processSession）」，默认关）。
-  打开后对话改走网页新版用的 WebChannel 接口，而不是老的 StreamGenerate；后端是同一个，只换传输方式。
-  老接口目前仍正常，留作老接口出问题时的备用。文本（流式/非流式）、看图、生图、匿名已实测；多轮续接仍走老接口；
-  扩展思考在新协议上暂时不生效。
+- **"Account index" for multiple signed-in accounts (#59)**. When several Google accounts are signed in to one browser, the exported cookie string can act as any of them,
+  and which one is used is decided by the request URL; previously it always landed on the default account, so if the subscription was on another account paid models were silently downgraded to 3.5 Flash-Lite
+  while "check" still said valid. Now each entry in the cookie pool can carry an "account index" (`/u/1/` in that account's Gemini address bar means 1),
+  and conversations, image viewing, long-text attachment uploads, image/music/video artifact downloads, and conversation list/delete all land on that account. The same cookie string can be imported several times
+  with its own index each time, acting as several accounts. The admin API `POST/PATCH /admin/api/cookies` gains an `authuser` field.
+- **Full-size / upscaled image download (#62)**. New switch `image_upscale` (panel "Settings" → "Full-size image download", off by default).
+  When on, generated images are fetched the way the web app's Download button does: on Ultra accounts the image is upscaled 2× in each dimension (1376×768 → 2752×1536),
+  other accounts get the un-recompressed original file (same dimensions, about 0.8 MB, vs about 0.2 MB by default). If it can't be fetched, it falls back to the default image without regenerating.
+- **New protocol processSession (#43)**. New switch `web_channel` (panel "Settings" → "New protocol (processSession)", off by default).
+  When on, chats go through the WebChannel interface the current web app uses instead of the legacy StreamGenerate; the backend is the same, only the transport changes.
+  The legacy interface still works and is kept as a fallback for when the new one breaks. Text (streaming/non-streaming), image viewing, image generation and anonymous use are tested; multi-turn continuation still uses the legacy interface;
+  extended thinking does not take effect on the new protocol for now.
 
-### 修复
+### Fixed
 
-- **断网时好号被自动停用**。取登录 token 时的网络错误（如 EOF）被当成鉴权失败计数，连续 3 次就把账号停掉。
-  现在只有确实是 cookie 的问题（页面没有登录态、401/403、被跳到登录页）才计数；断网、被 Google 拦（跳 `/sorry`）、
-  429、5xx 都不算。
-- **工具调用的参数里带 ``` 时被截断（#65）**。写文件这类工具的参数里常有 markdown 代码块，之前遇到第一个 ```
-  就当围栏结束：这次调用整个丢掉，参数后半截被当正文发出去。现在按 JSON 解析完整个调用再找闭合围栏，流式和非流式都改了。
-- **代理池全部熔断时报成「RPH 已满」（PR #61，@Guuuu233）**。现在报 `proxy_unavailable`（HTTP 502），
-  不再误导人去调高限额；真正的并发/频率限制仍回 429。
-- 面板「检测」遇到出口被 Google 拦（跳 `/sorry`）时，不再显示成「cookie 无效：被重定向到登录页」。
-- 视频配额页只在确实是登录态问题时才显示 `not signed in`，断网或代理不可用时显示原始错误。
+- **A good account auto-disabled on a network outage**. A network error (such as EOF) while fetching the login token was counted as an auth failure, and 3 in a row disabled the account.
+  Now only genuine cookie problems (no signed-in session on the page, 401/403, a redirect to the sign-in page) count; network outages, Google blocks (redirects to `/sorry`),
+  429 and 5xx do not.
+- **Tool-call arguments truncated when they contained ``` (#65)**. Parameters for tools like file-writing often contain markdown code blocks, and it used to treat the first ```
+  as the end of the fence: the whole call was dropped and the rest of the parameters emitted as body text. It now parses the whole call as JSON before looking for the closing fence, fixed in both streaming and non-streaming.
+- **When every proxy in the pool tripped its breaker, it was reported as "RPH full" (PR #61, @Guuuu233)**. It now reports `proxy_unavailable` (HTTP 502),
+  no longer misleading people into raising their quotas; genuine concurrency/rate limits still return 429.
+- The panel's "check" no longer shows "cookie invalid: redirected to the sign-in page" when the exit is blocked by Google (redirect to `/sorry`).
+- The video-quota page only shows `not signed in` when it really is a sign-in problem, and shows the raw error on a network outage or when a proxy is unavailable.
 
 ## 4.26.0
 
-### 新增
+### Added
 
-- **面板「关于」页和检查更新**。显示当前 / 最新版本，有新版本时顶栏出现提示，「关于」页给出更新说明、
-  Docker 更新命令和各平台二进制下载链接。由浏览器直接查询 GitHub，服务端不发任何请求；结果缓存 6 小时，
-  可在「关于」页关掉自动检查。顶栏新增 GitHub 入口。
+- **Panel "About" page and update check**. Shows the current / latest version, puts a notice in the top bar when a new version exists, and the "About" page gives the release notes,
+  the Docker upgrade command, and per-platform binary download links. The browser queries GitHub directly, the server sends no requests; results are cached for 6 hours and
+  automatic checking can be turned off on the "About" page. A GitHub entry is added to the top bar.
 
-### 改进
+### Improved
 
-- **设置页排版**。开关类选项单独成行（开关在左、说明在右），不再挤在输入框的多列网格里；复选框换成
-  开关样式；「请求行为」里的会话相关开关拆成「会话与账号」一组。
+- **Settings page layout**. Toggle-type options get their own row (toggle on the left, description on the right) instead of being crammed into the multi-column grid of input fields; checkboxes become
+  toggle style; the conversation-related switches in "Request behavior" are split out into a "Conversation and account" group.
 
 ## 4.25.0
 
-### 新增
+### Added
 
-- **Google 原生 Gemini API 接口（#58）**。同一端口新增 `POST /v1beta/models/{model}:generateContent`、
-  `:streamGenerateContent`（真流式；`?alt=sse` 回 SSE，不带回 JSON 数组）、`:countTokens`，以及
-  `GET /v1beta/models`。给只说 Google 格式的客户端用：`google-genai` SDK、Bifrost 等网关的 Google provider。
-  - 支持 function calling：`tools[].functionDeclarations`、`toolConfig.functionCallingConfig`（`AUTO` / `ANY` /
-    `NONE`、`allowedFunctionNames`）、历史里的 `functionCall` / `functionResponse`；模型的调用以 `functionCall`
-    part 返回，SDK 的自动函数调用可用。底下跟 OpenAI 接口同一套 prompt 级实现。
-  - `thinkingConfig.includeThoughts` 时思考摘要以 `thought` part 返回；生图 / 音乐产物以 `inlineData` 返回；
-    `inlineData` / http(s) `fileData` 的图片和视频作为输入（需要 cookie）。
-  - 错误体用 Google 的 `{"error":{code,message,status}}` 形状，状态码跟 OpenAI 接口一致。
-  - 模型名用本项目的（`gemini-3.6-flash` 等）。
-- **API key 也认 `x-goog-api-key` 头和 `?key=` 参数**（Google SDK 的带法），原有的 `Authorization: Bearer` /
-  `x-api-key` 不变。
+- **Google native Gemini API interface (#58)**. The same port adds `POST /v1beta/models/{model}:generateContent`,
+  `:streamGenerateContent` (real streaming; `?alt=sse` returns SSE, without it a JSON array), `:countTokens`, and
+  `GET /v1beta/models`. For clients that only speak the Google format: the `google-genai` SDK, the Google provider in gateways like Bifrost.
+  - Supports function calling: `tools[].functionDeclarations`, `toolConfig.functionCallingConfig` (`AUTO` / `ANY` /
+    `NONE`, `allowedFunctionNames`), and `functionCall` / `functionResponse` in the history; the model's calls come back as `functionCall`
+    parts and the SDK's automatic function calling works. Underneath it is the same prompt-level implementation as the OpenAI endpoints.
+  - With `thinkingConfig.includeThoughts`, the thought summary comes back as a `thought` part; image / music artifacts come back as `inlineData`;
+    images and video as input via `inlineData` / http(s) `fileData` (needs a cookie).
+  - The error body uses Google's `{"error":{code,message,status}}` shape, with the same status codes as the OpenAI endpoints.
+  - Model names are this project's (`gemini-3.6-flash` etc.).
+- **The API key also accepts the `x-goog-api-key` header and the `?key=` parameter** (how Google SDKs pass it); the existing `Authorization: Bearer` /
+  `x-api-key` are unchanged.
 
 ## 4.24.1
 
-### 修复
+### Fixed
 
-- **面板改 `request_timeout_sec` 不重启就不生效（#55）**。HTTP 客户端在创建时把超时定死并缓存，
-  保存设置后新请求仍用旧超时（比如面板显示 180，实际还按之前的 20 秒断开，日志是
-  `Client.Timeout` / `context deadline exceeded`）。现在改完立刻生效，跟面板的说明一致。
+- **Changing `request_timeout_sec` in the panel didn't take effect without a restart (#55)**. The HTTP client fixed and cached the timeout at creation,
+  so after saving settings new requests still used the old timeout (e.g. the panel showed 180 but it still disconnected at the previous 20 seconds, logged as
+  `Client.Timeout` / `context deadline exceeded`). It now takes effect immediately, matching the panel's description.
 
 ## 4.24.0
 
-### 新增
+### Added
 
-- **`strict_model`：上游静默降级时不当成功返回（#41 / #45 / #56）**。付费模型（3.1 Pro / 4 Argon 等）
-  额度用完或号没权限时，Google 不报错，而是静默换成 3.5 Flash-Lite 照样回 200。开关打开后，服务端
-  自报的显示名跟请求的模型对不上就在第一个字发出前掐断，换池子里下一个号重试；全池都被降级时回
-  `429 insufficient_quota`（`code: model_downgraded`，带 `Retry-After`）。被降级的号按（账号, 模型）冷却
-  `strict_model_cooldown_min` 分钟，不影响它跑别的模型。默认关，面板「设置」可开。
-  - 判据：只看帧里的显示名（整词前缀比较，兼容 `High` / `扩展` 等思考档后缀）。帧里的模型 hex 现在
-    一律是 `cf41b0e0dd7d53e5`，不管请求哪个模型，已不能用来判断。
-- **`/v1/videos` 图生视频、竖屏、续写（PR #50，@ape1121）**。`input_reference` 首帧（data / http(s) URL、
-  `{"image_url": …}` 或 multipart 文件）；`size` `720x1280` / `aspect_ratio` `9:16`；
-  `POST /v1/videos/{id}/extend` 在原会话里续写，返回加长后的完整 MP4（需要 `temporary_chat` 和
-  `auto_delete_conversation` 都关着，否则回 409）。
-- **视频额度用完自动换号 + `GET /admin/api/video-quota`（PR #51，@ape1121）**。额度被拒的号冷却到
-  Google 写在拒绝里的重置时间（没写按 1 小时），同一任务里换下一个号；全池都在冷却时
-  `POST /v1/videos` 回 `429 video_quota_exhausted` + `Retry-After`。统计接口读各号自己的会话历史，
-  所有上游请求过代理池和限流器。
-- **MCP 媒体工具（#54）**。`/mcp` 新增 `generate_image`（可带参考图）、`generate_music`、
-  `create_video_task` / `get_video_status`。产物用 MCP 原生的 `image` / `audio` / embedded resource
-  内容返回，不把 base64 写进文本；视频默认只回状态，`include_video=true` 才附 MP4。
+- **`strict_model`: don't treat a silent upstream downgrade as success (#41 / #45 / #56)**. When a paid model's (3.1 Pro / 4 Argon etc.)
+  quota is used up or the account lacks access, Google doesn't error — it silently switches to 3.5 Flash-Lite and still returns 200. With the switch on, the server
+  cuts off before the first token if its self-reported display name doesn't match the requested model, and retries on the next account in the pool; when the whole pool is downgraded it returns
+  `429 insufficient_quota` (`code: model_downgraded`, with `Retry-After`). A downgraded account is cooled down per (account, model) for
+  `strict_model_cooldown_min` minutes, without affecting its use of other models. Off by default, enable in panel "Settings".
+  - Criterion: only the display name in the frame (whole-word prefix comparison, tolerating thinking-tier suffixes like `High` / `Extended`). The model hex in the frame is now
+    always `cf41b0e0dd7d53e5` regardless of the requested model, and can no longer be used to decide.
+- **`/v1/videos` image-to-video, portrait, extend (PR #50, @ape1121)**. `input_reference` start frame (data / http(s) URL,
+  `{"image_url": …}`, or a multipart file); `size` `720x1280` / `aspect_ratio` `9:16`;
+  `POST /v1/videos/{id}/extend` continues within the original conversation and returns the whole lengthened MP4 (needs `temporary_chat` and
+  `auto_delete_conversation` both off, otherwise returns 409).
+- **Auto-switch account when video quota runs out + `GET /admin/api/video-quota` (PR #51, @ape1121)**. An account whose quota is refused is cooled down until
+  the reset time Google wrote in the refusal (1 hour if none was written), and the next account is used within the same task; when the whole pool is cooling down
+  `POST /v1/videos` returns `429 video_quota_exhausted` + `Retry-After`. The stats endpoint reads each account's own conversation history,
+  and all upstream requests go through the proxy pool and rate limiter.
+- **MCP media tools (#54)**. `/mcp` adds `generate_image` (optional reference image), `generate_music`,
+  `create_video_task` / `get_video_status`. Artifacts come back as MCP's native `image` / `audio` / embedded resource
+  content, not base64 written into text; video returns only status by default, attaching the MP4 only with `include_video=true`.
 
-### 修复
+### Fixed
 
-- **一次 `/v1/videos` 请求生成了 3 个视频（#50 / #55）**。视频提交的受理响应本来就没有内容帧，旧代码
-  把它当空响应重试了 3 次。现在受理帧算提交成功。
-- **视频下载挑到放不了的封装包（#50）**。以前多份下载链里挑最大的那份，现在挑真正的 MP4。
-- **视频额度用完 / 被文字拒绝时干等约 6 分钟（#50）**。现在立即失败，错误带 `video_quota_exhausted`
-  或 `video_refused: <Gemini 的回复>`。
+- **One `/v1/videos` request generated 3 videos (#50 / #55)**. The acceptance response for a video submission has no content frame by design, and old code
+  treated it as an empty response and retried 3 times. The acceptance frame now counts as a successful submission.
+- **Video download picked an unplayable container (#50)**. It used to pick the largest of several download links; it now picks the real MP4.
+- **About 6 minutes of idle waiting when the video quota ran out / was refused with text (#50)**. It now fails immediately, with an error carrying `video_quota_exhausted`
+  or `video_refused: <Gemini's reply>`.
 
 ## 4.23.0
 
-### 新增
+### Added
 
-- **`gemini-4-argon-thinking-medium`——4 Argon 中档思考（延续 #35）**。思考档从 bool 扩成可显式
-  指定线值（低=1 / 高=2 / 中=4，`ModelConfig.ThinkWire`）。中档在服务端内部完成、响应不带思考链，
-  故不映射 `reasoning_content`；登录门控同 Argon（付费 / Ultra 号 cookie）。
-  - 判据：2026-10-19 processSession 抓包里选中档时 think 槽（新协议字段 #81 = 老 `inner[80]`）发的
-    就是 4；现有模型取值逐字不变（argon=1 / argon-thinking=2 / flash=1、2），`buildModelHeader` 输出逐个核对。
+- **`gemini-4-argon-thinking-medium` — 4 Argon medium thinking (continues #35)**. The thinking tier is extended from a bool to an explicitly
+  specified line value (low=1 / high=2 / medium=4, `ModelConfig.ThinkWire`). The medium tier completes server-side internally and the response carries no reasoning chain,
+  so it doesn't map `reasoning_content`; the login gate is the same as Argon (paid / Ultra account cookie).
+  - Criterion: in a 2026-10-19 processSession capture, selecting the medium tier sent 4 in the think slot (new-protocol field #81 = old `inner[80]`);
+    existing models' values are byte-for-byte unchanged (argon=1 / argon-thinking=2 / flash=1, 2), and `buildModelHeader` output was checked one by one.
 
-- **浏览器指纹实验开关 `firefox_fingerprint`（PR #40 之上）**。开 → 强制 Firefox/Zen 指纹（TLS profile
-  Firefox_147 + Firefox UA + 去掉 Chromium 专有的 `Sec-CH-UA`）；关 → 用 `impersonate`（默认 Chrome）。
-  直连才是完整 Firefox 指纹，走代理时 TLS 这层仍是 Go 标准库的（HTTP CONNECT 隧道限制）。面板「设置」
-  可开关，默认关。合入 #40 的应用层 header / UA 对齐。
+- **Browser-fingerprint experiment switch `firefox_fingerprint` (on top of PR #40)**. On → force a Firefox/Zen fingerprint (TLS profile
+  Firefox_147 + Firefox UA + drop the Chromium-specific `Sec-CH-UA`); off → use `impersonate` (default Chrome).
+  Only a direct connection gives a full Firefox fingerprint; through a proxy the TLS layer is still the Go standard library's (HTTP CONNECT tunnel limitation). The panel "Settings"
+  can toggle it, off by default. Merges the application-layer header / UA alignment from #40.
 
-- **管理面板英文 i18n（PR #38）**。面板页面、弹窗、后端错误信息补齐英文。
+- **Admin panel English i18n (PR #38)**. English fills in across the panel pages, dialogs, and backend error messages.
 
-### 文档
+### Docs
 
-- README / README_EN 加目录（首屏二级标题锚点跳转）、「能用 Gemini 4 Argon 吗？怎么用？」FAQ、首屏
-  定义句补 4 Argon、快速开始末尾 star 引导、文末 Star History。
+- README / README_EN get a table of contents (anchor jumps for the top-level sub-headings), a "Can I use Gemini 4 Argon? How?" FAQ, 4 Argon added to the
+  top-of-page definition sentence, a star prompt at the end of Quick start, and a Star History at the end.
 
 ## 4.22.0
 
-### 新增
+### Added
 
-- **`gemini-4-argon` / `gemini-4-argon-thinking`（issue #35 / #36）**。接入 Gemini 网页端
-  「4 Argon」（otAQ7b 清单主 hex `95a4c0abcba24364`、代号 `Argon4p0`、desc「复杂任务」）。
-  付费 / Ultra 账号专属，免费号发它被静默降级成 3.5 Flash-Lite，故没 cookie 时不暴露、
-  也不走匿名。`-thinking` 版带 `reasoning_content`。
-  - 判据：拿一个 Ultra 号端到端实测，真正选中 Argon 的是 **MODE=8**（`x-goog-ext-525001261-jspb`
-    下标 14 / `inner[79]`）而不是 hex——单变量对照：hex=Argon 配 mode=1 回报「3.8 Flash」、
-    hex=Argon 配 mode=8 回报「4 Argon」、hex=3.8Flash 配 mode=8 也回报「4 Argon」（mode 决定、
-    hex 被忽略）。issue #35 给的 hex 没错，但只填 hex 不填对 mode 会落到 3.8 Flash。
-  - `-thinking`：mode=8 + `inner[80]=2`（上游把这档显示成 `High`）实测回报「4 Argon High」，
-    硬题下带 985 字符思考链，走既有 `[4][0][37][0][0]` 抽取路径，无需改代码即映射成
-    `reasoning_content`；同次对照 3.1 Pro 也回报「3.1 Pro High」（扩展思考后缀上游统一改叫
-    `High`，仅显示名变、抽取不变）。
+- **`gemini-4-argon` / `gemini-4-argon-thinking` (issue #35 / #36)**. Hooks up the Gemini web app's
+  "4 Argon" (otAQ7b manifest main hex `95a4c0abcba24364`, codename `Argon4p0`, desc "complex tasks").
+  Exclusive to paid / Ultra accounts; a free account requesting it is silently downgraded to 3.5 Flash-Lite, so it is not exposed without a cookie,
+  and it never runs anonymously. The `-thinking` variant carries `reasoning_content`.
+  - Criterion: measured end-to-end on an Ultra account, what actually selects Argon is **MODE=8** (index 14 of `x-goog-ext-525001261-jspb`
+    / `inner[79]`), not the hex — single-variable comparison: hex=Argon with mode=1 reports "3.8 Flash",
+    hex=Argon with mode=8 reports "4 Argon", and hex=3.8Flash with mode=8 also reports "4 Argon" (mode decides,
+    hex is ignored). The hex in issue #35 is right, but filling in only the hex without the right mode lands on 3.8 Flash.
+  - `-thinking`: mode=8 + `inner[80]=2` (upstream displays this tier as `High`) measured reports "4 Argon High",
+    with a 985-character reasoning chain on a hard question, using the existing `[4][0][37][0][0]` extraction path, so it maps to
+    `reasoning_content` without code changes; in the same comparison 3.1 Pro also reports "3.1 Pro High" (upstream unified the extended-thinking suffix to
+    `High`, only the display name changed, extraction unchanged).
 
 ## 4.21.0
 
-### 新增
+### Added
 
-- **临时对话 `temporary_chat`（issue #34）**。开启后发请求塞 `inner[45]=1`，走 Gemini 网页端
-  原生「临时对话」：会话压根不进账号的会话列表、不用于模型训练，比 #19 的「自动删会话」
-  （`auto_delete_conversation`）更干净——根本不建、不用删，顺带省掉那次 `GzXR5e` 删除请求。
-  只对登录号有意义（匿名本就不落账号）；与「服务端多轮续接」互斥，`multi_turn` 开着时不生效
-  （临时对话不留列表，多轮要靠服务端留会话）。面板「设置」可开关，默认关。
-  - 判据：实测坐实 `inner[45]=1` 就是这个开关——登录号发两条、单一变量，不带它的进会话列表
-    （rpc MaZiqc），带 `inner[45]=1` 的不进（控制臂在、实验臂消失）。参考实现里一起设的
-    `inner[41]=[1]` 是噪音，我们默认本就发 `[1]`。
+- **Temporary chat `temporary_chat` (issue #34)**. When on, requests set `inner[45]=1` and go through the Gemini web app's
+  native "Temporary Chat": the conversation never enters the account's conversation list and isn't used for model training, cleaner than #19's "auto-delete conversation"
+  (`auto_delete_conversation`) — it's never created and never needs deleting, and it skips that `GzXR5e` delete request.
+  Only meaningful for signed-in accounts (anonymous doesn't land in an account anyway); mutually exclusive with "server-side multi-turn", not in effect when `multi_turn` is on
+  (a temporary chat leaves no list entry, while multi-turn relies on the server keeping the conversation). The panel "Settings" can toggle it, off by default.
+  - Criterion: measured to confirm `inner[45]=1` is this switch — a signed-in account sent two, single variable, the one without it entered the conversation list
+    (rpc MaZiqc) and the one with `inner[45]=1` did not (control arm present, experiment arm gone). The `inner[41]=[1]` set alongside it in the reference implementation
+    is noise; we send `[1]` by default anyway.
 
 ## 4.20.2
 
-### 修复
+### Fixed
 
-- **bl 自动跟随适配上游服务改名**。2026-10 上游把 bl 服务名从 `assistant-bard-web-server`
-  改成 `gemini-web-uiserver`（当前 `boq_gemini-web-uiserver_20261007.01_p0`）。校验正则原来
-  把服务名钉死，改名后自动跟随会把抓到的新值当"形状不对"拒掉、永远回退到配置里那个旧 bl。
-  放宽成只校验 `boq_<服务名>_<日期>.<版本>_p<数字>` 的总体形状，服务名随它改，兜底值也更到
-  当前。新旧两个 bl 实测都仍可用（端点路径没变），所以不影响在用的部署，只是让自动跟随恢复正常。
+- **bl auto-follow adapted to the upstream service rename**. In 2026-10 upstream renamed the bl service from `assistant-bard-web-server`
+  to `gemini-web-uiserver` (currently `boq_gemini-web-uiserver_20261007.01_p0`). The validation regex used to pin the service name,
+  so after the rename auto-follow would reject the newly fetched value as "the wrong shape" and fall back forever to the old bl in the config.
+  It is relaxed to only validate the overall shape `boq_<service>_<date>.<version>_p<number>`, letting the service name change freely, and the fallback value is updated to
+  the current one. Both the old and new bl are still usable in testing (the endpoint path didn't change), so deployments in use aren't affected; it only restores auto-follow to normal.
 
 ## 4.20.1
 
-### 修复
+### Fixed
 
-- **RPH 补上「0=不限」的显示，跟并发 / RPM 对齐**（issue #32 #33）。并发和 RPM 都做了
-  0=不限（设置页 hint 写了、概览「距离封禁红线」的用量后面显示 ∞），RPH 两处都漏了——
-  hint 没写、概览 note 行没列 RPH，设成 0 时看不出是不限。补齐。纯显示，后端三者本就一致。
+- **RPH gets its "0=unlimited" display, aligned with concurrency / RPM** (issue #32 #33). Concurrency and RPM both had
+  0=unlimited (noted in the Settings hint, and ∞ shown after the usage on the overview's "distance to the ban red-line"), but RPH was missing both —
+  the hint didn't say so, and the overview note line didn't list RPH, so you couldn't tell that 0 meant unlimited. Filled in. Display only; all three are already consistent in the backend.
 
 ## 4.20.0
 
-### 新增
+### Added
 
-- **Cookie 池失效账号标红**（issue #18）。账号鉴权在失败（`fail_count>0`，即 401/403）时，
-  面板状态列标红「疑似失效」、整行红底加左红条，顶部汇总「N 疑似失效」，一眼看出哪些该用
-  Firefox 重新导出。手动「检测」发现失效会立刻转红，检测通过或成功使用后自动转回正常。
-  （#18 里另提的内嵌 mini 浏览器不做，跟单二进制设计冲突。）
+- **Cookie pool invalid accounts flagged red** (issue #18). When an account's auth fails (`fail_count>0`, i.e. 401/403), the
+  panel's status column flags it red "likely invalid", with a red row background and a left red bar, and the top summary shows "N likely invalid", so you can see at a glance which to re-export with
+  Firefox. A manual "check" that finds it invalid turns it red immediately; it turns back to normal after a passing check or a successful use.
+  (The embedded mini-browser also mentioned in #18 is not done — it conflicts with the single-binary design.)
 
 ## 4.19.0
 
-### 新增
+### Added
 
-- **Cookie 自动续命**（issue #6，合并 @s1oz 的 #25）。以前每 10 分钟的 `RotateCookies` 保活走
-  浏览器 iframe 那条 `[658, session_id]`，只刷 `SIDCC` / `*PSIDCC`，**换不了** `__Secure-1PSIDTS`
-  ——那才是约 30 分钟过期的短命票，所以登录号看着半小时就死、保活按钮也救不回来。现在先用哨兵
-  payload `[000,"-0000000000000000000"]`（只带 `__Secure-1PSID` + `__Secure-1PSIDTS` 两项子集，
-  多带会 401）换发一张新 `*PSIDTS`，再跑原来的 SIDCC 保活；导入后 15 秒先刷一次、同号 60 秒内
-  不重复打（避免 429）。
-- 实测（纯 HTTP、全程无浏览器）：不刷的静态号 20-30 分钟就死，开哨兵连续续命 3 小时不掉。
-  **Firefox 导出的 cookie 可以一直续**；Chrome 新版的设备绑定会话（DBSC）换发会 401，反复 401
-  就改用 Firefox 重新登录再导出。
+- **Cookie auto-renewal** (issue #6, merging @s1oz's #25). The `RotateCookies` keepalive every 10 minutes used to go through
+  the browser iframe path `[658, session_id]`, refreshing only `SIDCC` / `*PSIDCC`, and **couldn't rotate** `__Secure-1PSIDTS`
+  — which is the short-lived ticket expiring in about 30 minutes, so a signed-in account looked like it died in half an hour and the keepalive button couldn't save it. Now it first uses a sentinel
+  payload `[000,"-0000000000000000000"]` (carrying only the `__Secure-1PSID` + `__Secure-1PSIDTS` subset — carrying more returns 401) to mint a fresh `*PSIDTS`,
+  then runs the original SIDCC keepalive; it refreshes once 15 seconds after import, and the same account isn't pinged twice within 60 seconds (to avoid 429).
+- Measured (pure HTTP, no browser throughout): a static account that isn't refreshed dies in 20-30 minutes, with the sentinel it stays alive 3 hours continuously.
+  **A cookie exported from Firefox can be renewed indefinitely**; Chrome's recent device-bound session (DBSC) returns 401 on rotation, and repeated 401s mean you should re-login in Firefox and re-export.
 
 ## 4.18.0
 
-### 新增
+### Added
 
-- **匿名优先开关 `anon_first`**（issue #20）。默认关。开启后不需要登录态能力的请求
-  （纯文本、非思考、无工具、不带图）走匿名、不占用 cookie 账号，最大化省账号额度；
-  用到 3.1 Pro / 3.8 Flash / 扩展思考 / 生图·音乐·视频·画布 / 传文件这些才挑号。
-  在设置页勾选。
+- **Anonymous-first switch `anon_first`** (issue #20). Off by default. When on, requests that don't need a signed-in session
+  (plain text, no thinking, no tools, no image) go out anonymously without consuming a cookie account, to maximize account-quota savings;
+  only 3.1 Pro / 3.8 Flash / extended thinking / image·music·video·canvas / file upload and the like pick an account.
+  Enable it on the Settings page.
 
-### 修复
+### Fixed
 
-- **cookie 挑号并发可能选中同一账号**。挑号是「SELECT 最久未用的号 + UPDATE 标记它
-  刚用过」两步，之前没串起来：并发请求会 SELECT 到同一个号、各自 UPDATE，同一瞬间
-  双双用它，轮转失效。加锁把这两步锁成原子。
+- **Concurrent cookie picking could select the same account**. Picking is two steps, "SELECT the least-recently-used account + UPDATE to mark it
+  just used", and they weren't linked before: concurrent requests would SELECT the same account, each UPDATE it, and both use it at the same instant,
+  breaking rotation. A lock makes the two steps atomic.
 
 ## 4.17.0
 
-### 新增
+### Added
 
-- **面板设置页加「服务端多轮续接」(`multi_turn`) 开关**（issue #27）。这个运行时开关一直存在，
-  但之前只能靠手写 `config.json` 开——面板上没有、也不读环境变量，docker/群晖这类部署尤其别扭。
-  现在设置页直接勾。开启后同一串连续对话复用同一个 gemini 网页会话（按历史前缀认续接，命中只发
-  最新一句、历史留服务端），不再每发一条就新开一个会话。
+- **Add a "server-side multi-turn" (`multi_turn`) switch to the panel's Settings page** (issue #27). This runtime switch has always existed,
+  but previously it could only be turned on by hand-writing `config.json` — it wasn't in the panel and no env var was read, which is especially awkward for docker/Synology-style deployments.
+  Now the Settings page has a direct checkbox. When on, one continuous conversation reuses one gemini web session (recognizing continuation by the history prefix, sending only
+  the latest message on a hit and keeping history server-side), instead of opening a new conversation for every message sent.
 
-### 修复
+### Fixed
 
-- **修 `multi_turn` 在面板点「保存并生效」后被静默重置成 `false`**。它是唯一没列进面板配置表单的
-  运行时字段，而保存走的是整体反序列化，表单没带的字段会被解成零值——所以只要在面板保存过一次，
-  `config.json` 里设的 `multi_turn` 也会被冲掉。列进表单一并修掉。
+- **Fix `multi_turn` being silently reset to `false` after clicking "Save and apply" in the panel**. It was the only
+  runtime field not listed in the panel config form, and saving goes through a whole-object deserialization, so a field the form doesn't carry is parsed to its zero value — meaning that once you saved in the panel,
+  the `multi_turn` set in `config.json` was wiped too. Listing it in the form fixes it.
 
 ## 4.16.0
 
-### 新增
+### Added
 
-- **`gemini-3.8-flash`（+ `-thinking`）**（issue #26）。Google 把原 3.7 Flash 那个 hex
-  （`56fdd199312815e2`）原地升成了 3.8——同 hex，服务端显示名从 `"3.7 Flash"` 变 `"3.8 Flash"`
-  （付费号 HAR 响应帧确认）。**付费 Gemini 账号专属**（不是灰度）：免费号仍降级成 3.5 Flash-Lite。
-  `gemini-3.7-flash` / `gemini-3.7-flash-thinking` 保留为别名（同 hex），老客户端不受影响。
+- **`gemini-3.8-flash` (+ `-thinking`)** (issue #26). Google upgraded the hex of the former 3.7 Flash
+  (`56fdd199312815e2`) in place to 3.8 — same hex, the server's display name changed from `"3.7 Flash"` to `"3.8 Flash"`
+  (confirmed in a paid account's HAR response frame). **Exclusive to paid Gemini accounts** (not a gradual rollout): free accounts are still downgraded to 3.5 Flash-Lite.
+  `gemini-3.7-flash` / `gemini-3.7-flash-thinking` are kept as aliases (same hex), so old clients aren't affected.
 ## 4.15.0
 
-### 新增
+### Added
 
-- **`/v1/videos` 端点**（issue #24）。OpenAI(Sora) 形状的异步视频生成：`POST /v1/videos`
-  {model, prompt} 建任务、立即返回 `{id, status}`；`GET /v1/videos/{id}` 轮询状态；
-  `GET /v1/videos/{id}/content` 完成后下 MP4。底层复用 `gemini-video` 那条生成链（要登录态 Pro 号）。
-  视频要几十秒到几分钟，异步比 chat/completions 阻塞式更合适。原来 `/v1/chat/completions` +
-  `model=gemini-video`（返回 base64 data URL）仍保留可用。
+- **`/v1/videos` endpoint** (issue #24). OpenAI(Sora)-shaped async video generation: `POST /v1/videos`
+  {model, prompt} creates a task and returns `{id, status}` immediately; `GET /v1/videos/{id}` polls status;
+  `GET /v1/videos/{id}/content` downloads the MP4 when done. Underneath it reuses the `gemini-video` generation chain (needs a signed-in Pro account).
+  A video takes tens of seconds to a few minutes, so async suits it better than chat/completions' blocking style. The original `/v1/chat/completions` +
+  `model=gemini-video` (returning a base64 data URL) is still available.
 
 ## 4.14.0
 
-### 新增
+### Added
 
-- **MySQL / PostgreSQL 支持**（issue #22）。设 `SQL_DSN` 环境变量即可，不设仍默认 SQLite、无需改动。
-  `SQL_DSN=mysql://user:pass@host:3306/db` 或 `postgres://user:pass@host:5432/db?sslmode=disable`。
-  建表自动完成，三种库共用一套 schema；方言差异（`?`/`$N` 占位符、upsert、自增主键、TEXT 键列、
-  `IFNULL`/`COALESCE`）全收敛在 `dbdialect.go`，业务层 ~70 条查询不动。用真 mysql8 + pg16 各跑通验证。
+- **MySQL / PostgreSQL support** (issue #22). Set the `SQL_DSN` env var; unset still defaults to SQLite with nothing to change.
+  `SQL_DSN=mysql://user:pass@host:3306/db` or `postgres://user:pass@host:5432/db?sslmode=disable`.
+  Tables are created automatically and the three databases share one schema; dialect differences (`?`/`$N` placeholders, upsert, auto-increment primary keys, TEXT key columns,
+  `IFNULL`/`COALESCE`) are all collected in `dbdialect.go`, so the ~70 queries in the business layer don't change. Verified end-to-end on a real mysql8 + pg16.
 
-### 修复
+### Fixed
 
-- SSE 响应补 `X-Accel-Buffering: no`，避免流式经 nginx 一类反代被整体缓冲成一次性下发
-  （客户端直连本就是流式，仅「自己在前面架了反代」的部署需要）。注：issue #21 里 Dify 的
-  一次性输出不是这个原因——实测经 Dify 的 squid(ssrf_proxy) 是流式透传的，那问题在 Dify 侧。
+- SSE responses get `X-Accel-Buffering: no`, to prevent streaming from being buffered into a single delivery through a reverse proxy like nginx
+  (a direct client is already streaming; only a deployment that "put its own reverse proxy in front" needs this). Note: Dify's one-shot output in issue #21 is not this cause —
+  measured, Dify's squid (ssrf_proxy) passes streaming through, so that problem is on Dify's side.
 
 ## 4.13.0
 
-### 新增
+### Added
 
-- **读视频**。客户端在 content 里传 `video_url` / `input_video`（data URL）即可让模型分析
-  视频内容，跟读图同一条上传路径（文件元组类型位 2=视频）。要 cookie（匿名引用被上游拒）。
-  实测传红→绿→蓝测试片、问依次哪三色，模型答「红、绿、蓝」——真逐帧看了。
-- **生视频**（`gemini-video`）。`inner[49]=11` 提交异步任务，轮询 hNvQHb 拿
-  `contribution.usercontent.google.com` 下载链，取回 MP4（base64 data URL）。实测「日落
-  海浪」出真 10 秒 720p H.264+AAC 视频。**要 Pro/付费号**（自报 3.7 Flash）；免费号被
-  Google 视频内容政策拒时会明确报错。生成要几十秒到几分钟，客户端记得配长超时。
-- **自动删会话**（issue #19，配置 `auto_delete_conversation`，默认关）。出完结果自动删掉
-  gemini.google.com 上留下的这条会话（rpc GzXR5e），免得账号里堆一堆。只登录态生效，
-  异步 best-effort 不影响响应。
+- **Video input**. A client passing `video_url` / `input_video` (data URL) in content lets the model analyze
+  video content, on the same upload path as image input (file-tuple type bit 2=video). Needs a cookie (anonymous references are refused upstream).
+  Measured: sending a red→green→blue test clip and asking the three colors in order, the model answered "red, green, blue" — it really watched frame by frame.
+- **Video generation** (`gemini-video`). `inner[49]=11` submits an async task, polling hNvQHb gets a
+  `contribution.usercontent.google.com` download link, and the MP4 is fetched back (base64 data URL). Measured: "sunset
+  ocean waves" produced a real 10-second 720p H.264+AAC video. **Needs a Pro/paid account** (self-reports 3.7 Flash); a free account refused by
+  Google's video content policy gets an explicit error. Generation takes tens of seconds to a few minutes, so remember to configure a long timeout on the client.
+- **Auto-delete conversation** (issue #19, config `auto_delete_conversation`, off by default). After producing a result it auto-deletes the conversation left on
+  gemini.google.com (rpc GzXR5e), so accounts don't pile them up. Signed-in only; async best-effort, doesn't affect the response.
 
 ## 4.12.0
 
-### 修复
+### Fixed
 
-- **agentic 客户端的工具循环收敛**（承接 #15）。Codex 这类客户端的命令成功结果是一段
-  带「Process exited with code 0 / Output:（空）」的包装文本；写文件、设值这类命令没有
-  stdout，弱模型（尤其匿名 3.6 Flash）把「无输出」当成「没干成」，于是换个写法一遍遍重试
-  ——实测「写 hello 到 a.txt」一个任务试了 26 种命令、90 秒不收敛（文件其实第一次就写对了）。
-  现在把工具结果压成一行清爽的成功/失败信号（✅ exit 0 并说明无输出是正常的、别重跑；
-  ❌ exit N），并在指令里加终止条款（看到成功就停、别重试同一件事）。实测同一任务从
-  26-27 轮降到 2-4 轮、且正常给出最终答复。只加终止条款不配清爽信号无效，两者要一起。
+- **Tool-loop convergence for agentic clients** (continues #15). The command success result for clients like Codex is a chunk of
+  wrapper text with "Process exited with code 0 / Output: (empty)"; commands like writing a file or setting a value have no
+  stdout, and weak models (especially anonymous 3.6 Flash) read "no output" as "didn't work" and retry with a different phrasing over and over
+  — measured, "write hello to a.txt" tried 26 commands in one task and didn't converge in 90 seconds (the file was actually written correctly the first time).
+  Now the tool result is condensed into a clear one-line success/failure signal (✅ exit 0, explaining that no output is normal, don't rerun;
+  ❌ exit N), and a termination clause is added to the instructions (stop when you see success, don't retry the same thing). Measured: the same task dropped from
+  26-27 loops to 2-4 and gives a proper final answer. The termination clause alone without the clean signal doesn't work; the two go together.
 
 ## 4.11.0
 
-### 修复
+### Fixed
 
-- **带 tools 的请求「已读乱回」**（issue #15）。agentic 客户端（Codex 等）发来的请求，中间
-  夹着几十 KB 客户端自带的开发者提示，里面写着「emit function calls to run terminal
-  commands」这类原生工具框架措辞，把我们放在最顶部的 ```tool_call``` 格式指令冲没——模型
-  于是答「我没有工具 / 无法访问文件系统」或答非所问。现在 `buildPrompt` 在所有消息之后
-  （紧挨用户问题）再锚一次工具格式（含一个行为化示例，明确唯一执行通道是 ```tool_call```、
-  不许写 ```powershell 代码块给用户看、一次只发一个），并放宽围栏正则以容错模型吐的 inline
-  变体（无换行）。实测 Codex 真实客户端下工具正常调用；有 tools 时普通对话不误触发。
-- **纯代码产物响应不再返空导致 502**。问数学 / 算式时模型直接跑代码、整条回复只有代码执行
-  产物，清洗掉 `?code_reference/stdout` 标记后为空，会被当「无内容帧」报 502。现在清洗后为空
-  时保留代码和结果、当普通代码块返回。
+- **Requests with tools "reading and answering off-topic"** (issue #15). Requests from agentic clients (Codex etc.) carry, in the middle,
+  tens of KB of the client's own developer prompt, which contains native-tool-framework wording like "emit function calls to run terminal
+  commands" that buries the ```tool_call``` format instruction we put at the very top — so the model answers "I have no tools / can't access the filesystem" or goes off-topic.
+  Now `buildPrompt` anchors the tool format once more after all messages (right next to the user's question), including a behavioral example that makes clear the only execution channel is ```tool_call```,
+  that it must not write a ```powershell code block for the user to see, and that it sends only one at a time; it also relaxes the fence regex to tolerate the inline variant the model emits (no newline).
+  Measured: tools are called properly under the real Codex client, and plain conversation with tools present doesn't trigger them by mistake.
+- **Pure code-artifact responses no longer return empty and cause a 502**. Asking math / arithmetic, the model runs code directly and the whole reply is only the code-execution
+  artifact, which after stripping the `?code_reference/stdout` markers is empty and was reported as a 502 "no content frame". Now when it's empty after stripping, the code and result are kept and returned as a normal code block.
 
 ## 4.10.0
 
-### 新增
+### Added
 
-- **`gemini-canvas`（画布）**。生成 immersive 交互 HTML 文档。跟生图/音乐不同，产物是
-  HTML、**内联在响应里**（一个 ```html 代码块），不用另外下载。要 cookie，没配时不暴露。
-  实测返回完整的 `<!DOCTYPE html>…</html>` 交互网页（含脚本），客户端拿到后可提取渲染。
+- **`gemini-canvas` (canvas)**. Generates an immersive interactive HTML document. Unlike image/music generation, the artifact is
+  HTML and is **inlined in the response** (one ```html code block), with nothing to download separately. Needs a cookie, not exposed when none is configured.
+  Measured: returns a complete `<!DOCTYPE html>…</html>` interactive web page (with scripts) that the client can extract and render.
 
 ## 4.9.0
 
-### 新增
+### Added
 
-- **管理面板中英切换**（issue #13）。顶栏加了个语言按钮，默认中文，点一下切英文
-  （记在 localStorage）。约 190 条词条覆盖导航、KPI、表头、按钮、下拉、状态徽章、
-  运行时配置字段与提示、错误分类、连通性诊断、弹窗、部署表。带数字变量的插值句
-  （如"还能再打约 N 次"）保持中文。
+- **Admin panel Chinese/English toggle** (issue #13). A language button is added to the top bar, defaulting to Chinese; one click switches to English
+  (remembered in localStorage). About 190 strings cover navigation, KPIs, table headers, buttons, dropdowns, status badges,
+  runtime config fields and hints, error categories, connectivity diagnostics, dialogs, and the deployment table. Interpolated sentences with numeric variables
+  (like "about N more calls possible") stay in Chinese.
 
 ## 4.8.0
 
-### 修复
+### Fixed
 
-- **生图取原图**（issue #14）。plain gg-dl 链默认下来是 ~500px（512×279）的缩略图；
-  在链尾加 `=s0` 取原始尺寸后拿到全分辨率（实测 1408×768）。格式仍是 PNG。
-- **媒体模型不再被多轮路径吞掉产物**。4.5.0 起把多轮 gate 放宽到带 tools 的请求时，
-  把媒体模型（生图/音乐）也放进了多轮路径，而多轮只处理文本——于是开了 `multi_turn`
-  再打 `gemini-image` / `gemini-music` 只回一句占位文本、没有图/乐。现在媒体模型始终
-  走带产物取回的那条路，跟 `multi_turn` 开关无关。
+- **Image generation fetches the original** (issue #14). The plain gg-dl link downloads a ~500px (512×279) thumbnail by default;
+  adding `=s0` to the end of the link fetches the original size at full resolution (measured 1408×768). The format is still PNG.
+- **Media models no longer have their artifacts swallowed by the multi-turn path**. Since 4.5.0 the multi-turn gate was relaxed to requests with tools,
+  which also put media models (image/music generation) into the multi-turn path, but multi-turn only handles text — so with `multi_turn` on,
+  calling `gemini-image` / `gemini-music` returned only a placeholder sentence with no image/music. Now media models always
+  go through the path that fetches the artifact, regardless of the `multi_turn` switch.
 
 ## 4.7.0
 
-### 新增
+### Added
 
-- **`gemini-3.7-flash`（含 `-thinking` 版）**。Gemini 网页端按账号灰度放出 3.7 Flash，
-  接进来。要配 cookie，且**账号得已灰度到 3.7**，否则降级成 3.5 Flash-Lite（跟 3.1 Pro
-  一样，没 cookie / 没灰度就不给假成功）。
+- **`gemini-3.7-flash` (including the `-thinking` variant)**. The Gemini web app rolled out 3.7 Flash gradually per account, and this hooks it in.
+  Needs a cookie, and **the account must already be in the 3.7 rollout**, otherwise it's downgraded to 3.5 Flash-Lite (like 3.1 Pro —
+  no cookie / not in the rollout gets no fake success).
 
-  hex 用 3.7 条目的主 hex `56fdd199312815e2`（两个独立已灰度账号的 otAQ7b 清单里都是它、
-  有 3.7 号的用户实测发它回报 "3.7 Flash"）。没用 compat 列表里的 `797f3d0293f288ad`——
-  那是「当前 Flash」泛指针，老批次号发它拿到的是 3.6，会拿 3.6 冒充 3.7。
+  The hex uses 3.7's main hex `56fdd199312815e2` (it's that in the otAQ7b manifest of two independent rolled-out accounts, and a user with a
+  3.7 account measured it reporting "3.7 Flash"). The compat list's `797f3d0293f288ad` was not used —
+  that's a generic "current Flash" pointer, and an older-batch account sending it gets 3.6, passing off 3.6 as 3.7.
 
 ## 4.6.0
 
-### 修复
+### Fixed
 
-- **流式 `tool_calls` 补 `index` 字段**（issue #10）。流式 delta 里的每个 tool_call 少了
-  `index`，OpenAI 流式规范要求客户端靠它把分片的 tool_call 拼起来；漏了导致部分客户端
-  拼不起来。现在按顺序给每个补上。
+- **Streaming `tool_calls` gets its `index` field** (issue #10). Each tool_call in a streaming delta was missing
+  `index`, which the OpenAI streaming spec requires the client to use to reassemble the split tool_call; without it some clients
+  couldn't reassemble it. It's now added to each in order.
 
 ## 4.5.0
 
-### 修复
+### Fixed
 
-- **`/v1/responses` 流式补全 item 生命周期事件**。以前只发 `response.created` 就直接推
-  `output_text.delta`，漏了先用 `response.output_item.added` + `content_part.added` 声明
-  item。严格的 Responses 客户端（Codex、zcode 等）收到不合规的事件序列会中途报错
-  （"OutputTextDelta without active item" / "Turn execution failed"），而 HTTP 请求本身
-  返回 200、chat 模式不受影响，所以面板看着正常、很难定位。现在补齐了 message 和
-  function_call 两种 item 的 added → content_part → done 完整生命周期。
+- **`/v1/responses` streaming gets the full item lifecycle events**. Previously it sent `response.created` and then pushed
+  `output_text.delta` directly, skipping the `response.output_item.added` + `content_part.added` that declare the
+  item first. A strict Responses client (Codex, zcode etc.) receiving the non-compliant event sequence errors midway
+  ("OutputTextDelta without active item" / "Turn execution failed"), while the HTTP request itself returns 200 and chat mode is unaffected, so the panel looks fine and it's hard to pin down.
+  Now the complete added → content_part → done lifecycle is filled in for both the message and function_call items.
 
-### 新增
+### Added
 
-- **可选多轮（`multi_turn`，默认关）**。开启后走 Gemini 原生 conversation_id 服务端续接：
-  客户端每轮重发全历史，服务端按"除最后一条外的历史"做指纹识别续接，命中就只发最后一句
-  新消息、历史留 Google 服务端，绕开单请求约 13 万字节的墙。登录 / 匿名都可用（匿名首轮
-  就地 GET /app 拿 session cookie 当会话载体，不需要账号）。带 tools 的 agentic 客户端
-  也走这条。
+- **Optional multi-turn (`multi_turn`, off by default)**. When on, it goes through Gemini's native conversation_id server-side continuation:
+  the client resends the full history each turn, the server fingerprints "the history minus the last message" to recognize continuation, and on a hit sends only the last
+  new message while history stays on Google's server, getting around the ~130,000-byte single-request wall. Works signed-in or anonymous (anonymous first turn
+  does a local GET /app to get a session cookie as the conversation carrier, no account needed). Agentic clients with tools
+  also use this.
 
-  实测：两轮各 110KB、全量重发会撞字节墙报 400 的场景，续接只发新消息 → 200，长会话
-  不再撞墙。注意多轮**不放大模型的上下文窗口**——超出窗口的早期内容仍会被挤出（滑动窗口
-  留最近），它解决的是"长对话不撞单请求墙 + 保住最近上下文"，不是"喂超长文档"。
+  Measured: in a scenario of two turns at 110KB each where resending everything would hit the byte wall with a 400, continuation sends only the new message → 200, and a long conversation
+  no longer hits the wall. Note that multi-turn **does not enlarge the model's context window** — earlier content past the window is still evicted (a recent-kept sliding window),
+  so it solves "a long chat without hitting the single-request wall + keeping recent context", not "feeding a huge document".
 
 ## 4.4.0
 
-### 新增
+### Added
 
-- **生图 / 音乐**。两个新模型 `gemini-image`（Nano Banana）和 `gemini-music`
-  （Lyria，约 30 秒），走 `/v1/chat/completions`。产物字节以 **base64 data URL** 直接
-  塞进返回的 `content`（图片 `![]`、音频 `[]`），不转外链——外链要 cookie 才下得到，
-  客户端拿不到。都要登录态，没配 cookie 时不进 `/v1/models`。
+- **Image / music generation**. Two new models `gemini-image` (Nano Banana) and `gemini-music`
+  (Lyria, ~30 seconds), through `/v1/chat/completions`. The artifact bytes are put directly into the returned `content` as a **base64 data URL**
+  (image `![]`, audio `[]`), not converted to an external link — an external link needs a cookie to download, which
+  the client can't get. Both need a signed-in session, so they don't appear in `/v1/models` when no cookie is configured.
 
-  产物取回卡了很久的下载 403，根因三条（抓包 + 实测确认）：下载 host 只认 `.google.com`
-  域那 18 项 cookie（整串塞过去连 accounts 主机专属那几项一起发就 403）；图片链跨域
-  302，客户端默认不把 Cookie 带到新域（手动跟随、每跳重发解决）；图片响应给的是
-  `gg-dl` plain 链、GET 只回 text/plain 指针，真图要改成 `rd-gg-dl` 前缀。
+  The 403 on artifact download blocked this for a long time, with three root causes (capture + measured confirmation): the download host only accepts the 18 cookies in the
+  `.google.com` domain (sending the whole string, including the accounts-host-specific ones, gets a 403); the image link redirects 302 cross-domain,
+  and clients don't carry Cookie to the new domain by default (solved by following manually and resending per hop); the image response gives a
+  `gg-dl` plain link, and a GET only returns a text/plain pointer, so the real image needs the `rd-gg-dl` prefix.
 
-  base64 不计进 output token——一张图上百万字符，按它计费等于让用户为二进制买单。
+  The base64 is not counted in output tokens — one image is millions of characters, and billing it would mean charging users for binary.
 
-  实测：`gemini-image` → 512×279 PNG（106KB，可解码）；`gemini-music` → 744KB 合法 MP3。
+  Measured: `gemini-image` → 512×279 PNG (106KB, decodable); `gemini-music` → 744KB valid MP3.
 
 ## 4.3.0
 
-### 新增
+### Added
 
-- **MCP server（web_search）**。除了 OpenAI 接口，同一个进程、同一个端口现在还挂了一个
-  MCP server 在 `/mcp` 上，把 Gemini 网页端的联网搜索暴露成一个 `web_search` 工具，
-  让 Claude Desktop / Claude Code / Cursor 这类 MCP 客户端「用 Gemini 去搜网」，
-  返回合成答案 + 来源链接。
+- **MCP server (web_search)**. Besides the OpenAI API, the same process and the same port now also mount an
+  MCP server at `/mcp`, exposing the Gemini web app's web search as a `web_search` tool
+  so MCP clients like Claude Desktop / Claude Code / Cursor can "use Gemini to search the web",
+  returning a synthesized answer + source links.
 
-  传输走 HTTP（Streamable HTTP），部署成服务器后远程客户端连 URL 就能用，复用后端的
-  账号池 / 代理池 / 限流；匿名即可搜，不必挂 cookie。用同一把 API key 鉴权
-  （`Authorization: Bearer <key>`）。手写 JSON-RPC 2.0，不引第三方 SDK。
+  The transport is HTTP (Streamable HTTP), so once deployed as a server a remote client connects to the URL and it works, reusing the backend's
+  account pool / proxy pool / rate limiting; search works anonymously, no cookie needed. It uses the same API key for auth
+  (`Authorization: Bearer <key>`). Hand-written JSON-RPC 2.0, no third-party SDK.
 
-  客户端配置见 README 的「MCP」一节。`web_search(query)` 返回答案，末尾附 `Sources:`
-  来源清单。
+  Client config is in the README's "MCP" section. `web_search(query)` returns the answer with a `Sources:`
+  list appended at the end.
 
-- **解析联网搜索的来源**。以前只返回答案文本，把 grounding 来源丢了；现在从响应帧里
-  抠出每条来源的 url / 标题 / 摘要，去掉 URL 尾部的 `#:~:text=` 片段锚。当前用在 MCP
-  的 `web_search` 上，OpenAI 接口的响应不受影响。
+- **Parse web-search sources**. Previously it returned only the answer text, dropping the grounding sources; now it extracts each source's url / title / snippet from the response frame
+  and strips the trailing `#:~:text=` fragment anchor from the URL. Currently used in MCP's
+  `web_search`; the OpenAI API's responses are unaffected.
 
 ## 4.2.0
 
-### 新增
+### Added
 
-- **扩展思考：三个模型都能开**。新增 `gemini-3.6-flash-thinking` /
-  `gemini-3.5-flash-lite-thinking` / `gemini-3.1-pro-thinking`，服务端回报的模型名
-  带 `Extended`，思考链实测 2467 / 1059 / 583 字符（对应普通版 0 / 0 / 268）。
-  跟 3.1 Pro 一样只在挂了 cookie 时暴露 —— 匿名请求带上这个开关会被服务端静默忽略
-  （用完整 header 复测过，不是我们发漏了）。
+- **Extended thinking: all three models can enable it**. Adds `gemini-3.6-flash-thinking` /
+  `gemini-3.5-flash-lite-thinking` / `gemini-3.1-pro-thinking`, with the server reporting a model name
+  ending in `Extended`, and measured reasoning chains of 2467 / 1059 / 583 characters (vs 0 / 0 / 268 for the normal versions).
+  Like 3.1 Pro, it's only exposed with a cookie attached — an anonymous request with this switch is silently ignored by the server
+  (re-tested with full headers; it's not that we sent it wrong).
 
-  它是网页 UI 上「扩展思考」那个开关，跟模型正交，不是三个额外的模型。
+  It is the "extended thinking" switch in the web UI, orthogonal to the model, not three extra models.
 
-  **开关在模型 header 里，不在 payload。** 我们原来只发 5 个元素的最小形式
-  `[1,null,null,null,"<hex>"]`，浏览器发的是 18 个元素，下标 14 = 模型 MODE、
-  下标 15 = 思考位。只填 payload 里的 `inner[80]=2` 实测三个模型思考链全是 0 字符，
-  补上 header 才生效 —— 跟模型选择本身「header 压过 inner[79]」是同一个规律。
+  **The switch is in the model header, not the payload.** We used to send the minimal 5-element form
+  `[1,null,null,null,"<hex>"]`, while the browser sends 18 elements, index 14 = the model MODE and
+  index 15 = the thinking bit. Setting only `inner[80]=2` in the payload measured all three models' reasoning chains at 0 characters;
+  adding the header is what makes it work — the same rule as model selection itself, "the header beats inner[79]".
 
-  配套：`inner` 从 80 槽扩到 97 槽（浏览器就是 97-98 槽，`inner[80]` 在 80 长度的
-  数组里连位置都没有）；补发 `x-goog-ext-525005358-jspb` 以及固定值的
-  `x-goog-ext-73010989-jspb` / `-73010990-jspb`；补 `inner[91]` / `inner[96]`。
-  补完之后跟浏览器逐槽比对只差 `[3,4]` —— botguard token 和它配对的 nonce，
-  那两个服务端不认我们算的，是故意不发的。
+  Supporting changes: `inner` is extended from 80 slots to 97 (the browser is 97-98 slots, and `inner[80]` doesn't even have a position in an
+  80-length array); `x-goog-ext-525005358-jspb` and the fixed-value `x-goog-ext-73010989-jspb` / `-73010990-jspb` are added; and `inner[91]` / `inner[96]` are filled.
+  After filling, a slot-by-slot comparison against the browser differs only by `[3,4]` — the botguard token and its paired nonce,
+  which the server doesn't accept our computed values for, so they're deliberately not sent.
 
-### 修复
+### Fixed
 
-- **死号自动停用**：连续 3 次鉴权失败（只有 401/403 算）自动改成 disabled。以前
-  `fail_count` 只累加不处理，而挑号是 `ORDER BY fail_count ASC` —— 坏号排在最后，
-  但池子里只剩坏号时照样会被选中，于是每个请求都要先为它付一次 XSRF 往返才轮到
-  报错。停用不删除：cookie 是用户导入的数据，判断可能出错，留着让用户自己决定。
-- **刷新 cookie 前校验身份**：合并 Set-Cookie 后如果 `SAPISID` 或 `__Secure-1PSID`
-  变了就整个丢弃不写。不校验的话，上游若在响应里换掉整套会话，A 号的凭据会被静默
-  写进 B 号那一行 —— 面板上显示的还是原标签，实际发出去的是别人的会话。
-- **cookie 失效前先救一次**：取不到 XSRF token 时先强制轮转一次再重取，救不回来才
-  换下一个账号。以前直接换号，等于放弃一个可能只是 cookie 陈旧的号。
+- **Dead accounts auto-disabled**: 3 consecutive auth failures (only 401/403 count) automatically flip it to disabled. Previously
+  `fail_count` only accumulated without being acted on, and picking is `ORDER BY fail_count ASC` — bad accounts sort last,
+  but when only bad accounts remain they're selected anyway, so every request first pays an XSRF round-trip for one before
+  erroring. Disable doesn't delete: a cookie is user-imported data, the judgment can be wrong, so it's kept for the user to decide.
+- **Verify identity before refreshing a cookie**: after merging Set-Cookie, if `SAPISID` or `__Secure-1PSID`
+  changed, discard the whole thing without writing. Without the check, if upstream swaps the whole session in the response, account A's credentials would be silently
+  written into account B's row — the panel still shows the original label while the session actually sent out is someone else's.
+- **Save a cookie once before it dies**: when the XSRF token can't be fetched, force one rotation and refetch first, and only switch to the next account if that can't save it.
+  Previously it switched accounts directly, which is giving up on an account that may just have a stale cookie.
 
 ## 4.1.1
 
-### 修复
+### Fixed
 
-- **面板反代到子路径下打不开**（比如 `example.com/gemini/admin`）。`index.html` 里
-  30 处地址都是绝对的，浏览器按站点根解析，全落到 `example.com/admin/api/…`，前缀
-  丢了。现在改成相对地址。
+- **The panel wouldn't open when reverse-proxied under a sub-path** (e.g. `example.com/gemini/admin`). All 30 addresses in `index.html`
+  were absolute, the browser resolved them against the site root, and they all fell to `example.com/admin/api/…`, dropping the prefix.
+  They're now relative.
 
-  顺带说清一个坑：**光改成相对地址不够**。相对地址是按文档 URL 的**目录**解析的，
-  而 `/admin` 和 `/admin/` 的目录差一层——`api/stats` 在 `/gemini/admin/` 下解析成
-  `/gemini/admin/api/stats`（对），在 `/gemini/admin` 下解析成 `/gemini/api/stats`
-  （错）。所以服务端会把 `/admin` 301 到 `admin/`，把文档 URL 统一到带斜杠的形式。
-  Location 用的是**相对值**——写成 `/admin/` 的话浏览器会跳到站点根，前缀又丢了。
+  One pitfall worth spelling out: **making them relative alone isn't enough**. A relative address is resolved against the document URL's **directory**,
+  and the directories of `/admin` and `/admin/` differ by one level — `api/stats` under `/gemini/admin/` resolves to
+  `/gemini/admin/api/stats` (right), under `/gemini/admin` it resolves to `/gemini/api/stats`
+  (wrong). So the server 301s `/admin` to `admin/`, normalizing the document URL to the trailing-slash form.
+  The Location uses a **relative value** — written as `/admin/` the browser would jump to the site root and drop the prefix again.
 
-  反代不需要任何额外配置，把 `/前缀/` 转发到本服务的 `/` 即可。
+  The reverse proxy needs no extra configuration; forwarding `/prefix/` to this service's `/` is enough.
 
 ## 4.1.0
 
-### ⚠️ 破坏性变更
+### ⚠️ Breaking changes
 
-- **代理和 cookie 各自只剩一个入口**：代理只认「代理池」页面，cookie 只认
-  「Cookie 池」页面。「设置」页的「静态代理」输入框、cookie 卡片的单 cookie 输入
-  和 `/admin/api/cookie` 端点都已移除。
+- **Proxy and cookie each have only one entry point left**: proxies only via the "Proxy pool" page, cookies only via
+  the "Cookie pool" page. The "static proxy" input on the "Settings" page, the single-cookie input on the cookie card,
+  and the `/admin/api/cookie` endpoint are all removed.
 
-  为什么不是"多一个简单选项"而是必须删：这两条单例路径走的都是"ID=0"那条分支，
-  于是跟直连共用同一个限流 slot、健康度回写函数开头就 `id<=0 return` 直接跳过。
-  结果是 fail_count 恒为 0、last_ok_at 恒为空、没有轮转、没有熔断冷却，面板上还
-  看不出流量到底走了代理还是直连（实测：迁移前走静态代理的请求在 requests 表里
-  记的是 `proxy_id=0`，跟真直连无法区分）。池子里放一个，处处严格更好。
+  Why not "one more simple option" but a mandatory removal: both single-instance paths take the "ID=0" branch,
+  so they share the same rate-limit slot as a direct connection, and the health-writeback function returns early on `id<=0`, skipping entirely.
+  The result is fail_count stuck at 0, last_ok_at stuck empty, no rotation, no breaker cooldown, and the panel can't even
+  tell whether traffic went through the proxy or direct (measured: before the migration a request through the static proxy was recorded in the requests table
+  as `proxy_id=0`, indistinguishable from a real direct connection). Putting one in the pool is stricter everywhere, which is better.
 
-  **升级时自动迁移，且不动你原来的值**：kv 里存的静态代理和单 cookie 会在首次
-  启动时搬进对应的池子，原值原样留着（所以回滚到 4.0.0 依然可用）。迁移只在
-  **入池成功后**才记"已迁移"，失败就留到下次启动重试 —— 4.0.0 对静态代理字段
-  零校验，存的可能是缺 scheme 的 `1.2.3.4:8080`，先清值再入池会让它凭空消失。
+  **The upgrade migrates automatically without touching your original values**: the static proxy and single cookie stored in kv are moved into the corresponding pools on first
+  startup, with the original values kept as-is (so rolling back to 4.0.0 still works). The migration only records "migrated"
+  **after a successful insert into the pool**, leaving it to retry on the next startup if it fails — 4.0.0 did zero validation on the static-proxy field,
+  so the stored value might be a scheme-less `1.2.3.4:8080`, and clearing the value before inserting would make it vanish into thin air.
 
-- **`--proxy` / `--cookie-file` 改成声明式跟随**：值变了替换池子里对应的那一条，
-  而不是再加一条。值没变时完全不碰池子，你在面板上的增删改停用都以面板为准。
-  轮换 `cookie.txt` 的部署尤其要注意这个变化 —— 按值去重的话会一次次往池子里堆
-  死 cookie，而它们仍然 enabled、仍然参与轮转。
+- **`--proxy` / `--cookie-file` become declarative follow**: a changed value replaces the corresponding entry in the pool,
+  rather than adding another. When the value is unchanged the pool isn't touched at all, and your add/edit/delete/disable in the panel are authoritative.
+  Deployments that rotate `cookie.txt` especially need to note this change — deduplicating by value would pile dead cookies into the pool
+  again and again, and they'd still be enabled and still take part in rotation.
 
-- **`--proxy` / `--cookie-file` / `config.json` 降级成播种参数**。它们不再是"第二套
-  配置"，只在启动时把值导入池子（按 URL / cookie 内容去重），之后一律以池子为准。
-  改了重启即生效。原来 `--proxy` 的语义是"代理池为空时的兜底"，而且**一旦你在面板
-  保存过一次设置，kv 里就有了完整记录，`--proxy` 就永远不再生效**——改 compose 会
-  发现没用。现在没有这个坑了。
+- **`--proxy` / `--cookie-file` / `config.json` downgraded to seed parameters**. They're no longer a "second
+  configuration layer", only importing their values into the pool at startup (deduplicated by URL / cookie content), with the pool authoritative afterward.
+  Change them and restart to take effect. The old semantics of `--proxy` was "a fallback when the proxy pool is empty", and moreover **once you'd saved settings in the panel
+  once, kv had a complete record and `--proxy` would never take effect again** — changing compose would turn out to have no effect. That pitfall is gone now.
 
-### 新增
+### Added
 
-- **超长请求不再让上游吃掉你刚问的那句**。上游单请求约 **13 万 UTF-8 字节**封顶，
-  超了**从尾部静默截断**且不报错；而我们按顺序拼 prompt、最新消息在末尾 ——
-  被截掉的正好是用户刚问的话，模型只看到前面的系统前言，回一句通用开场白，
-  既不答题也不调工具。表现看着像"模型变笨"或"工具支持不好"。
+- **Over-long requests no longer let upstream eat the line you just asked**. The upstream single-request cap is about **130,000 UTF-8 bytes**,
+  and over it the tail is **silently truncated without error**; since we concatenate the prompt in order with the newest message at the end,
+  what's cut off is exactly what the user just asked, the model sees only the preceding system preamble, and answers with a generic opening line
+  that neither answers the question nor calls a tool. It looks like "the model got dumb" or "poor tool support".
 
-  现在分两种情况：
+  There are now two cases:
 
-  - **挂了 cookie**：超长的对话自动转成 `message.txt` 附件发上去，请求体里只剩
-    一句短指令，那堵墙就绕过去了。**但附件也有上限**——模型能看到的内容合计
-    约 16 万字节，超出部分传上去了但读不到。所以这条路把可用长度从 13 万提到
-    约 16 万，是有限的改善，真正的长对话仍需客户端自己压缩。
-    （上传失败时**不静默退回内联**：那样上游会截掉最新提问，客户端拿到一个
-    答非所问的 200 却看不出问题，宁可明确报错。）
-  - **没挂 cookie**：直接返回 400 + `context_length_exceeded`，错误信息里提示
-    导入 cookie 可以拿到更长的上限。匿名态能把文件传上去，但在对话里引用会被
-    服务端拒绝，所以匿名没有别的办法。
+  - **With a cookie**: an over-long conversation is auto-converted to a `message.txt` attachment and sent up, leaving only a
+    short instruction in the request body, and that wall is bypassed. **But the attachment has a cap too** — the content the model can see totals
+    about 160,000 bytes, and anything past that is uploaded but not read. So this path raises the usable length from 130K to
+    about 160K, a limited improvement, and a genuinely long conversation still needs the client to compact it.
+    (On an upload failure it **doesn't silently fall back to inline**: that would have upstream cut off the latest question, and the client would get an
+    off-topic 200 without seeing the problem — better to error explicitly.)
+  - **Without a cookie**: it returns 400 + `context_length_exceeded` directly, with the error noting that importing a cookie
+    gives a longer cap. Anonymous can upload the file, but referencing it in the conversation is refused by the
+    server, so there's no other way anonymously.
 
-  **不自己丢历史**：那还是静默丢数据，只是换了个地方丢，客户端以为整段都发出去了、
-  模型却忘了东西。`context_length_exceeded` 是 OpenAI 兼容客户端认得的信号，
-  agentic 客户端收到会自己压缩上下文再试，比我们盲丢几段聪明得多。
+  **It doesn't drop history itself**: that's still silently dropping data, just in a different place, with the client thinking the whole thing was sent while
+  the model forgot something. `context_length_exceeded` is a signal OpenAI-compatible clients recognize,
+  and an agentic client receiving it will compact the context and retry, far smarter than us blindly dropping segments.
 
-  上限 `max_prompt_bytes` 默认 128000，可在面板改，0 = 关掉检查。
-  **单位是 UTF-8 字节不是 token**：实测上游的墙按字节走，跟语言无关 —— 中英文
-  对齐到同一字节数各打 3 次，约 129,950 字节各 3/3 通过、135,990 字节各 1/3，
-  而同一批请求的 token 数差 1.9 倍。按 token 设阈值的话，同一个数字对英文偏松、
-  对中文会卡在真实容量的三分之一左右。
+  The cap `max_prompt_bytes` defaults to 128000, changeable in the panel, 0 = disable the check.
+  **The unit is UTF-8 bytes, not tokens**: measured, the upstream wall is byte-based, language-independent — Chinese and English
+  aligned to the same byte count, 3 tries each, about 129,950 bytes passed 3/3 each, 135,990 bytes 1/3,
+  while the token counts of the same batch of requests differ by 1.9×. Setting a threshold by token means the same number is too loose for English
+  and caps Chinese at around a third of the real capacity.
 
-- **读图（挂 cookie 时）**：`/v1/chat/completions` 的 `image_url` 和 `/v1/responses`
-  的 `input_image` 现在会真的传给模型。支持 `data:` URL 和 http(s) 链接（后者下载
-  下来再传——直接把链接给上游是不行的，它只认自己存储里的附件），单张 12MB 封顶。
-  远程图走跟对话同一个出口，不然等于多暴露一个 IP。匿名态不支持，理由同上。
+- **Image input (with a cookie)**: `image_url` in `/v1/chat/completions` and `input_image` in `/v1/responses`
+  now really reach the model. Supports `data:` URLs and http(s) links (the latter is downloaded first and then sent — giving the link to upstream directly doesn't work,
+  it only accepts attachments in its own storage), up to 12MB per image. A remote image goes through the same exit as the conversation, otherwise it's one more exposed IP. Anonymous is unsupported, for the same reason as above.
 
-- **Cookie 自动续期**。上游几乎每个响应都会用 `Set-Cookie` 刷新 `SIDCC` /
-  `__Secure-1PSIDCC` / `__Secure-3PSIDCC`，浏览器收下就一直是活的；我们以前只发不收，
-  我们以前只发不收，存的那份就一直是导入时的旧值。现在每次请求都把刷新的项合并
-  回账号，跟浏览器行为一致。
+- **Cookie auto-renewal**. Upstream refreshes `SIDCC` /
+  `__Secure-1PSIDCC` / `__Secure-3PSIDCC` via `Set-Cookie` on nearly every response, and a browser takes them and stays alive; we used to only send, never receive,
+  so our stored copy stayed at the old value from import time. Now every request merges the refreshed items
+  back into the account, matching browser behavior.
 
-  **但这没能延长账号寿命**：同一来源的 cookie，带续期+保活的活了 86 分钟，两者都
-  没有的活了 114 分钟（n=3，且都是跟真实浏览器共用同一个会话，很可能是两边各自
-  轮转 SIDCC 撞在一起）。所以这条只声明"跟浏览器行为一致"，不声明"号能活更久"
-  —— 账号到底为什么一两小时就死，还没查清。
+  **But this didn't extend account lifespan**: for cookies from the same source, one with renewal+keepalive lived 86 minutes and one with
+  neither lived 114 minutes (n=3, and both shared one session with a real browser, likely both sides
+  rotating SIDCC and colliding). So this only claims "matches browser behavior", not "accounts live longer"
+  — why an account dies in an hour or two is still unclear.
 
-- **会话保活**。浏览器每 10 分钟往 `accounts.google.com/RotateCookies` 打一次，
-  间隔由服务端在页面里指定（响应体 `[["identity.hfcr",600],…]` 的 600 秒）。
-  这个调用**也会**返回 Set-Cookie，刷的是跟上一条同一组三项（两份抓包 12 次里 9
-  次、15 次里 14 次），所以同样要合并回账号。整份抓包里没有任何响应重设过
-  `__Secure-1PSIDTS`。失败**不计入 cookie 健康度**：打的是
-  `accounts.google.com`，跟对话能不能用是两码事，网络抖一下就把号标坏会让它在
-  挑号时沉底，反而伤可用性。
+- **Session keepalive**. The browser hits `accounts.google.com/RotateCookies` every 10 minutes, with the
+  interval specified by the server in the page (the 600 seconds in the response body `[["identity.hfcr",600],…]`).
+  This call **also** returns Set-Cookie, refreshing the same group of three as the item above (9 of 12 in one capture, 14 of 15
+  in another), so it also has to be merged back into the account. Nowhere in the whole capture did any response reset
+  `__Secure-1PSIDTS`. A failure is **not counted in cookie health**: it hits
+  `accounts.google.com`, which is a separate matter from whether a conversation works, and flagging an account bad on a network blip would sink it
+  in picking, hurting availability instead.
 
-- **Cookie 池加「检测」按钮**，点一下就知道这个号还能不能用，不用发一次真实对话去试。
-  区分"登录态有效"和"过期/无效"——后者上游并不拒绝，只是把你当匿名，光看请求成功
-  是分不出来的。
+- **Add a "check" button to the cookie pool**, one click tells you whether the account is still usable without spending a real conversation to try.
+  It distinguishes "signed-in and valid" from "expired/invalid" — upstream doesn't refuse the latter, it just treats you as anonymous, and you can't tell them apart just by request success.
 
-- **导入 Cookie 弹窗改成两种填法**，默认「整串粘贴」：直接把浏览器复制的
-  `name=value; name=value; …` 贴进来即可，这也最接近真实浏览器发出去的形态。
-  想逐项填的切到另一个 tab。
+- **Change the import-cookie dialog to two input modes**, defaulting to "paste the whole string": paste the browser-copied
+  `name=value; name=value; …` directly, which is also closest to what a real browser sends out.
+  Switch to the other tab to fill items one by one.
 
-- **cookie 失效时换下一个账号**，不再让整个请求陪葬。以前挑中的号一坏，这次请求
-  就直接失败，池子里其它好号完全没机会——池子越大反而越容易踩雷。
+- **Switch to the next account when a cookie is invalid**, instead of taking the whole request down with it. Previously once the picked account went bad, this request
+  failed outright, with no chance for other good accounts in the pool — a bigger pool only made it easier to step on a bad one.
 
-- **每个 cookie 账号粘住自己的出口**。以前 cookie 池和代理池各自独立轮转，同一个
-  Google 账号会从几十个不同 IP 发出请求，这在 Google 眼里是账号共享的典型特征。
-  现在账号首次用到哪个出口就绑定下来，之后一直走它，出口不可用了才换。
+- **Each cookie account sticks to its own exit**. Previously the cookie pool and proxy pool rotated independently, and one
+  Google account would send requests from dozens of different IPs, which to Google is the classic signature of account sharing.
+  Now an account binds to the first exit it uses and stays there, switching only when that exit becomes unusable.
 
-- **请求记录带上用了哪个 cookie 账号**（失败的记录也带），面板上直接看得到是哪个号
-  在出问题，不用再靠时间去猜。没挂 cookie 的显示「匿名」。
+- **Request records carry which cookie account was used** (failed records too), so the panel shows directly which account
+  is having trouble, no guessing by timestamp. One without a cookie shows "anonymous".
 
-- **真流式补齐最后两条路**：`/v1/responses` 现在推 `response.output_text.delta`，
-  带 `tools` 的 `/v1/chat/completions` 也边出边发。以前这两条都是收完再发，因为
-  ```` ```tool_call ```` 围栏要完整文本才能解析。现在正文过一道增量闸门，只放行
-  **确定不在围栏里**的部分——尾巴上压着半个开围栏（`` `` `` 或 `` ```tool_c ``）
-  也要扣住等下一帧，先发出去再发现是围栏就晚了。实测流式与非流式结果逐字相同。
-- **代理熔断改冷却制**：连续失败 5 次熔断后默认歇 120 分钟自动放回池子，时长可在
-  「设置」页改，0 = 退回旧的永久除名。120 这个数照实测来的——被 Google 拦掉的出口
-  106-121 分钟自动恢复。以前熔断即永久除名，也就永远等不到一次成功把计数清零，
-  只能手动重置。
-- **两个降级开关，默认都关**（保持旧行为，打开是明确选择）：
-  - `fallback_direct`：代理池一个出口都用不上时退回直连。关着返回 429，本机 IP
-    不会暴露给上游；开了会写日志说明这次走了直连。
-  - `fallback_anon`：cookie 失效时降级匿名继续跑。关着直接报错——cookie 失效后
-    上游并不拒绝，只是把你当匿名用户，`3.1 Pro` 被静默降级成 `3.5 Flash-Lite`、
-    思考链消失，客户端完全看不出来，所以默认宁可明确失败。
-- **`bl` 版本号自动跟随上游**：每 6 小时从 `/app` 页面抓一次，形状对不上或抓不到
-  就继续用配置里钉的值。可在「设置」页关掉。
+- **Real streaming fills in the last two paths**: `/v1/responses` now pushes `response.output_text.delta`,
+  and `/v1/chat/completions` with `tools` also sends as it goes. Previously both collected everything before sending, because the
+  ```` ```tool_call ```` fence needs the full text to parse. Now the body passes through an incremental gate that only releases the part
+  **certain not to be inside a fence** — a half-open fence at the tail (`` `` `` or `` ```tool_c ``)
+  is also held to wait for the next frame, since sending it first and then finding it's a fence would be too late. Measured: streaming and non-streaming results are byte-for-byte identical.
+- **Proxy breaker changed to a cooldown scheme**: after 5 consecutive failures trip the breaker, it rests 120 minutes by default and returns to the pool automatically, with the duration changeable in the
+  "Settings" page, 0 = revert to the old permanent removal. The 120 comes from measurement — an exit blocked by Google
+  recovers automatically in 106-121 minutes. Previously a tripped breaker meant permanent removal, so there was never a success to clear the count,
+  only a manual reset.
+- **Two downgrade switches, both off by default** (keeping the old behavior; turning them on is a deliberate choice):
+  - `fallback_direct`: fall back to a direct connection when not a single exit in the proxy pool is usable. Off returns 429 and the host IP
+    is never exposed to upstream; on logs a line noting this request went direct.
+  - `fallback_anon`: downgrade to anonymous and keep going when a cookie is invalid. Off errors outright — after a cookie goes invalid
+    upstream doesn't refuse, it just treats you as an anonymous user, `3.1 Pro` is silently downgraded to `3.5 Flash-Lite`,
+    the reasoning chain disappears, and the client can't tell at all, so by default it's better to fail explicitly.
+- **The `bl` version number auto-follows upstream**: fetched from the `/app` page every 6 hours, and if the shape doesn't match or it can't be fetched
+  it keeps using the value pinned in the config. Can be turned off on the "Settings" page.
 
-### 修复
+### Fixed
 
-- **容器起不来，报 `unable to open database file (14)`**。镜像以 nonroot(uid 65532)
-  运行，而 bind mount 会用宿主目录的属主盖掉镜像里 `/data` 的属主；宿主上目录不
-  存在时 Docker 自动建、属主是 root，于是写不进去。compose 默认改成具名卷，
-  bind mount 保留为注释并写明要先 `sudo chown -R 65532:65532 ./data`。报错信息也
-  改成把当前 uid、目录和两种解法一起打出来 —— 14 是 SQLITE_CANTOPEN，光看字面
-  没人会想到是权限。
+- **The container won't start, reporting `unable to open database file (14)`**. The image runs as nonroot (uid 65532),
+  and a bind mount overrides the owner of `/data` inside the image with the host directory's owner; when the host directory doesn't
+  exist, Docker creates it automatically owned by root, so it can't be written. The compose default is changed to a named volume,
+  with the bind mount kept as a comment noting you must `sudo chown -R 65532:65532 ./data` first. The error message is also
+  changed to print the current uid, the directory, and both solutions together — 14 is SQLITE_CANTOPEN, and no one would guess it's a permission issue just from the text.
 
-- **设了 `HTTP_PROXY` / `ALL_PROXY` 却没生效且毫无提示**。本程序有意不读这些环境
-  变量（宿主机上随手一个 export 会悄悄改变出口 IP，而面板仍显示直连），但"不读"
-  和"不吭声"是两回事。现在启动时检测到它们、且代理池为空，会打一行说明。
+- **`HTTP_PROXY` / `ALL_PROXY` were set but had no effect and no notice**. This program deliberately doesn't read these environment
+  variables (a stray export on the host would quietly change the exit IP while the panel still shows direct), but "not reading"
+  and "staying silent" are two different things. Now it detects them at startup and, when the proxy pool is empty, prints an explanatory line.
 
-- **偶发绕过代理走直连**。`loadProxies` 的 `Scan` 出错走 `continue`、`rows.Err()`
-  根本不查，遍历中断被当成正常读完，于是代理列表被半截结果甚至空列表覆盖；而
-  「有没有配代理池」正是拿这个列表长度判断的，一空就退回直连，把部署者的真实 IP
-  暴露给上游，日志上只是几条普通请求。触发条件是每个请求结束都全表重读一次代理表，
-  和自己刚发出的 UPDATE 在 WAL 上撞 SQLITE_BUSY。现在读失败保留上一次的池子，
-  且结果回写只改内存里那一条，不再整表重读。
-- **空响应不重试**。上游偶尔返回 HTTP 200 但一个内容帧都没有（瞬时拒绝），旧代码
-  只在非 200 或网络错误时重试，于是一次可自愈的抖动直接变成客户端可见的 502。
-  判据是**有没有内容帧**，不能用 `BardErrorInfo`——正常响应的结束帧里也带错误码。
-- **`inner[41]` 跟浏览器不一致**：我们发 `[2]`，浏览器三种场景抓包全是 `[1]`。
-  这个值是早期抄来的，协议层已被证伪。
+- **Occasionally bypassing the proxy and going direct**. `loadProxies`' `Scan` error went to `continue`, `rows.Err()`
+  wasn't checked at all, and an interrupted iteration was taken as a normal read-to-end, so the proxy list was overwritten by a half-finished result or even an empty list; and
+  "whether a proxy pool is configured" is judged exactly by this list's length, so an empty one falls back to direct and exposes the deployer's real IP
+  to upstream, with only a few ordinary requests in the log. The trigger is that each request re-reads the whole proxy table on finish,
+  colliding on the WAL with its own just-issued UPDATE as SQLITE_BUSY. Now a failed read keeps the previous pool,
+  and the result writeback only changes the one in-memory entry, no longer re-reading the whole table.
+- **Empty responses not retried**. Upstream occasionally returns HTTP 200 with not a single content frame (a transient refusal), and old code
+  only retried on non-200 or network errors, turning a self-healing blip into a client-visible 502.
+  The criterion is **whether there's a content frame**, not `BardErrorInfo` — a normal response's end frame also carries an error code.
+- **`inner[41]` inconsistent with the browser**: we sent `[2]`, while the browser's captures in all three scenarios were `[1]`.
+  This value was copied early on and has been disproven at the protocol layer.
 
-### 文档更正
+### Docs corrections
 
-- **「放慢节奏没用」是错的**。旧判据是住宅出口上突发档 103-177 与慢速档 81-166
-  几乎完全重叠。观察没错，归因错了——住宅出口跑久了自己退化（8 个预筛干净的出口
-  跑慢节奏，6 个中途失败率超 40%），退化的方差盖过了节奏。换静态 IP 排除这个混淆项
-  后：同一个 IP 突发打在 **188 次**被拦，改成 **10 次/分钟连打 800 次、跨 110 分钟
-  一次没被拦**。所以 `per_ip_rph=80` 是突发档的保守下沿，按低速率跑可以调高很多。
-- **被拦后的恢复时长**从「未测」补成实测 **106-121 分钟**。
-- 面板和代码注释里残留的「约 85 次」全部换成实测区间。
+- **"Slowing down doesn't help" is wrong**. The old basis was that on residential exits the burst arm 103-177 and the slow arm 81-166
+  overlapped almost completely. The observation was right, the attribution was wrong — residential exits degrade over long runs (8 pre-screened clean exits
+  running the slow pace, 6 exceeded a 40% failure rate partway), and the degradation's variance swamped pacing. After switching to a static IP to remove that confound:
+  the same IP burst was blocked at **188**, and changed to **10 per minute it ran 800 in a row across 110 minutes
+  without a single block**. So `per_ip_rph=80` is a conservative floor for the burst case, and a low-rate run can raise it a lot.
+- **Recovery time after a block** filled in from "untested" to a measured **106-121 minutes**.
+- The "about 85" lingering in the panel and code comments is all replaced with the measured range.
 
 ## 4.0.0
 
-### ⚠️ 破坏性变更
+### ⚠️ Breaking changes
 
-- **移除 5 个旧模型别名**：`gemini-3.5-flash`、`gemini-3.5-flash-thinking`、
-  `gemini-3.5-flash-thinking-lite`、`gemini-auto`、`gemini-flash-lite` 传了会返回
-  **400**。它们在服务端没有对应条目，实际全都落到同一个后端，留着只会让人以为有
-  五种模型可选。现在只暴露服务端清单里真实存在的三个：`gemini-3.6-flash`、
-  `gemini-3.5-flash-lite`、`gemini-3.1-pro`。
-  **升级前请检查客户端配的模型名。**
+- **Remove 5 old model aliases**: `gemini-3.5-flash`, `gemini-3.5-flash-thinking`,
+  `gemini-3.5-flash-thinking-lite`, `gemini-auto`, `gemini-flash-lite` now return
+  **400** when passed. They have no corresponding entry on the server, actually all landed on the same backend, and keeping them only made people think there were
+  five models to choose from. Now only the three really present in the server list are exposed: `gemini-3.6-flash`,
+  `gemini-3.5-flash-lite`, `gemini-3.1-pro`.
+  **Check your client's configured model name before upgrading.**
 
-数据库无需迁移，建表语句都是 `IF NOT EXISTS`，老库直接可用。
+  No database migration needed; the table statements are all `IF NOT EXISTS`, so an old database works directly.
 
-### 新增
+### Added
 
-- **Cookie 池**：可导入多个 Google 登录态账号，请求按最久未用优先自动轮转，池空
-  才回落到「设置」页的单 cookie。列表只显示脱敏摘要（cookie 数量 / 关键项是否齐全 /
-  SAPISID 末 4 位 / 失败次数），完整 cookie 不出网。
-- **思考链（`reasoning_content`）**：`gemini-3.1-pro` 每次回答前的推理过程现在会
-  暴露出来。非流式放 `message.reasoning_content`，流式按 `delta.reasoning_content`
-  推，且思考块全部推完才开始推正文（跟上游顺序一致）。token 单列在
-  `usage.reasoning_tokens`，**不计入 `completion_tokens`**——客户端默认折叠不展示，
-  算进去等于让用户为看不见的输出买单。
-- **管理面板改版**：改用 Gemini 设计语言的亮色主题，列表定高撑满视口 + 分页，
-  错误按「该怎么办」分类，首屏主角换成「距离封禁红线」。
-- **多架构容器镜像**：push 到 main 或打 tag 时自动构建并推送到 ghcr。
+- **Cookie pool**: import multiple signed-in Google accounts, with requests auto-rotating least-recently-used first, falling back to the single cookie on the "Settings"
+  page only when the pool is empty. The list shows redacted summaries only (cookie count / whether the key items are complete /
+  last 4 of SAPISID / failure count), and the full cookie never leaves the machine.
+- **Reasoning chain (`reasoning_content`)**: `gemini-3.1-pro`'s reasoning before each answer is now
+  exposed. Non-streaming puts it in `message.reasoning_content`, streaming pushes it as `delta.reasoning_content`,
+  and the whole reasoning block is pushed before any body starts (matching the upstream order). Tokens are listed separately in
+  `usage.reasoning_tokens` and **not counted in `completion_tokens`** — clients collapse and hide it by default,
+  so counting it would mean charging users for output they don't see.
+- **Admin panel redesign**: switched to a light theme in the Gemini design language, with fixed-height lists filling the viewport + pagination,
+  errors categorized by "what to do", and the top-of-page star changed to "distance to the ban red-line".
+- **Multi-arch container images**: auto-built and pushed to ghcr on a push to main or a tag.
 
-### 修复
+### Fixed
 
-- **配了有效 cookie 会导致所有请求 400**。带 cookie 的请求必须额外携带 XSRF token
-  （表单字段 `at`），我们只发了 `f.req`。匿名请求不要求这个字段，所以这个缺陷长期
-  没暴露——只要挂上**有效** cookie，cookie 功能就是 100% 不可用；而挂一个**过期**
-  cookie 反而"正常"（被当匿名处理），正好把问题盖住了。现在会自动从 Gemini 页面取
-  token、按 cookie 缓存、过期自动重取。
-- **Cookie 池的健康度从来没被回写过**。`markAccountResult` 是死代码，`fail_count`
-  恒为 0、`last_ok_at` 恒为空，而面板把这两列显示出来了——等于给运维看一份「永远
-  全部健康」的假报表。现在请求结束会回写，且**只把 401/403 算作 cookie 的错**：
-  网络错误、代理失败、被 Google 拦（302）一律不计，否则住宅代理的高失败率会让
-  这个数字变成代理噪音，好 cookie 反而被记成失败最多的那个。
-- 管理面板若干显示缺陷：趋势图无限变高、登录卡被拉满高、按钮溢出卡片、点击当前
-  页会整页重渲染。
-- 设置页从 2234px 压到 1075px：12 个配置项按语义分成四组、组内自适应多列。
+- **A valid cookie caused all requests to 400**. A request with a cookie must additionally carry an XSRF token
+  (form field `at`), and we only sent `f.req`. An anonymous request doesn't require this field, so the flaw stayed hidden for a long time —
+  attach a **valid** cookie and the cookie feature was 100% unusable; while attaching an **expired**
+  cookie happened to "work" (treated as anonymous), covering the problem up. Now it automatically fetches the token from the Gemini page,
+  caches it per cookie, and refetches it on expiry.
+- **The cookie pool's health was never written back**. `markAccountResult` was dead code, `fail_count`
+  stuck at 0 and `last_ok_at` stuck empty, while the panel showed both columns — giving ops a fake report of "always
+  all healthy". Now it's written back when a request finishes, and **only 401/403 counts as the cookie's fault**:
+  network errors, proxy failures, and Google blocks (302) don't count, otherwise residential proxies' high failure rate would turn
+  this number into proxy noise and record the good cookie as the one with the most failures.
+- Several panel display flaws: the trend chart growing infinitely tall, the login card stretched full height, buttons overflowing the card, and clicking the current
+  page re-rendering the whole page.
+- The Settings page compressed from 2234px to 1075px: 12 config items grouped into four by semantics, auto multi-column within a group.
 
-### 文档更正（都是被实测推翻的旧结论）
+### Docs corrections (all old conclusions overturned by measurement)
 
-- **`gemini-3.1-pro` 配了有效 cookie 是真能用的**。旧文档写「免费号即使登录也只
-  拿到 3.6 Flash」——那个观察是在缺 XSRF token 的条件下得到的，当时带 cookie 的
-  请求根本发不出去。补齐后连打 6 次全部回报 `3.1 Pro`，且每次都带思考链。
-- **单 IP 上限**从「约 85 次」改成实测区间 **80–180 次**，并写清它主要由**连接
-  策略和出口质量**决定，不由请求快慢决定：同样并发 10，复用连接池能打到 172/177，
-  每次新建连接只有 106/109。
-- **走代理时 Google 看到的是我们自己的 TLS 指纹**，不是出口节点的（JA3 实测：
-  stdlib 直连与过代理同指纹，同一代理下换 tls-client 则不同）。代码注释原来写反了。
-  但实测这不影响封禁阈值，所以没有因此改实现。
+- **`gemini-3.1-pro` with a valid cookie really does work**. The old docs said "a free account even signed in only
+  gets 3.6 Flash" — that observation was under the condition of a missing XSRF token, when a request with a cookie couldn't be sent at all.
+  After filling it in, 6 tries in a row all reported `3.1 Pro`, each with a reasoning chain.
+- **The single-IP cap** changed from "about 85" to a measured range of **80–180**, and it's spelled out that it's mainly determined by **connection
+  strategy and exit quality**, not by request speed: at the same concurrency 10, a reused connection pool reached 172/177,
+  while a fresh connection each time only 106/109.
+- **Through a proxy, what Google sees is our own TLS fingerprint**, not the exit node's (JA3 measured:
+  stdlib direct and through-a-proxy are the same fingerprint, and switching to tls-client through the same proxy differs). The code comment originally had it backwards.
+  But measured, this doesn't affect the blocking threshold, so the implementation wasn't changed because of it.
 
 ## 3.0.0
 
-单二进制 OpenAI 兼容反代 + 中文管理面板。
+Single-binary OpenAI-compatible reverse proxy + Chinese admin panel.

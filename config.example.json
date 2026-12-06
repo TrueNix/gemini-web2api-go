@@ -16,6 +16,9 @@
   "per_ip_rph": 80,
   "gemini_bl": "boq_gemini-web-uiserver_20261007.01_p0",
   "cookie_file": "",
-  "proxy": "",
-  "log_requests": true
+  "proxy": "http://customer-${PROXY_USER}:${PROXY_PASS}@proxy.example.com:7777",
+  "log_requests": true,
+  "log_content": true,
+  "log_client": true,
+  "trust_proxy": ""
 }

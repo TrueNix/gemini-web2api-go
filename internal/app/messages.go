@@ -39,21 +39,25 @@ type ToolCallFunction struct {
 // prompt string for Gemini. Tool schemas are embedded as a system instruction
 // telling the model to emit ```tool_call``` blocks.
 //
-// toolChoice 是 OpenAI 的 tool_choice 字段（"none"/"auto"/"required" 或
-// {"type":"function","function":{"name":...}}）。上游没有协议层的工具调用，
-// 只能把约束写进指令。"required" 尤其必要：实测 Gemini 对自己能回答的问题
-// （查天气之类）会直接作答而不调工具，不强制就拿不到 tool_call。
-// 返回 (拼好的 prompt, 最新那条用户消息)。
+// toolChoice is OpenAI's tool_choice field ("none"/"auto"/"required" or
+// {"type":"function","function":{"name":...}}). The upstream has no protocol-level tool
+// calling, so the constraint can only be written into the instruction. "required" is
+// especially necessary: in practice Gemini answers questions it can handle itself (like a
+// weather lookup) directly without calling a tool, and without forcing it you get no
+// tool_call.
+// Returns (the assembled prompt, the latest user message).
 //
-// 超长检查不在这里做 —— 挂了 cookie 时超长会转成文本附件，而那要等挑完账号和
-// 出口才知道能不能做，所以判断放在 streamGenerate 里。最新那条消息单独返回，
-// 转附件时用来内联，好让模型不必去文件里找问题。
+// The over-length check isn't done here -- with a cookie, oversized input is turned into a
+// text attachment, and whether that's possible isn't known until an account and exit are
+// picked, so the decision lives in streamGenerate. The latest message is returned separately
+// so it can be inlined when converting to an attachment, sparing the model from hunting for
+// the question in the file.
 func messagesToPrompt(messages []map[string]interface{}, tools []map[string]interface{},
 	toolChoice interface{}) (string, string) {
 	return buildPrompt(messages, tools, toolChoice), latestUserMessage(messages)
 }
 
-// latestUserMessage 取最后一条 user 消息的正文，没有则返回空串。
+// latestUserMessage returns the body of the last user message, empty string if none.
 func latestUserMessage(messages []map[string]interface{}) string {
 	for i := len(messages) - 1; i >= 0; i-- {
 		role := getStr(messages[i], "role")
@@ -83,7 +87,7 @@ func buildPrompt(messages []map[string]interface{}, tools []map[string]interface
 			}
 			name := getStr(fn, "name")
 			if forced != "" && name != forced {
-				continue // 指定了函数名，其余不进 prompt
+				continue // a function name was specified; the rest don't go into the prompt
 			}
 			defs = append(defs, map[string]interface{}{
 				"name":        name,
@@ -157,18 +161,24 @@ func buildPrompt(messages []map[string]interface{}, tools []map[string]interface
 		}
 	}
 
-	// 工具格式指令放在最前，但 agentic 客户端（Codex/rikkahub 等）的开发者提示动辄
-	// 40KB，还自带「emit function calls」这种原生工具框架的措辞，压在中间把顶部那条
-	// 格式指令冲没了 —— 模型于是要么答「我没有工具」要么答非所问（用户报的「已读乱回」）。
-	// 判据：拿 Codex 真实 42KB prompt 原样重放，模型说「无法查看本地文件系统」、不吐围栏；
-	// 同一份末尾追加提醒后立刻吐 ```tool_call```。所以末尾再锚一次格式、明确「没有别的
-	// 工具通道」，压过客户端的原生框架。
-	// 两个进一步判据（弱模型 anon 3.6 Flash、多命令任务、各 4 次）：
-	//  ① 只放格式指令、不带示例：0/4 命中，全部退化成写 ```powershell 代码块给用户看；
-	//  ② 带一个「用户问 X → 正确回复是这个 tool_call 块」的具体示例：3-4/4 命中。
-	// 所以必须给行为化的 few-shot。示例用中性工具名（run_command），实测模型仍用真实
-	// 工具名（shell_command）0/4 抄假名 —— 示例教的是「动作」不是名字，故不必按客户端
-	// 动态生成 schema。
+	// The tool-format instruction goes first, but agentic clients (Codex/rikkahub, etc.)
+	// routinely have 40KB developer prompts that carry their own native-tool-framework
+	// wording like "emit function calls", and wedged in the middle they drown out the format
+	// instruction at the top -- so the model either answers "I have no tools" or replies off
+	// the point (the "reads it then rambles" users report). Evidence: replaying Codex's real
+	// 42KB prompt as-is, the model says "I can't view the local filesystem" and emits no
+	// fence; appending a reminder to the end of the same prompt makes it emit ```tool_call```
+	// right away. So anchor the format once more at the end and make clear there is "no other
+	// tool channel", overriding the client's native framework.
+	// Two further findings (weak model anon 3.6 Flash, multi-command task, 4 runs each):
+	//  (1) format instruction only, no example: 0/4 hit, all degrade to writing a ```powershell
+	//      code block for the user to read;
+	//  (2) with a concrete "user asks X -> the correct reply is this tool_call block" example:
+	//      3-4/4 hit.
+	// So a behavioral few-shot is required. The example uses a neutral tool name (run_command);
+	// in practice the model still uses the real tool name (shell_command) and 0/4 copied the
+	// fake name -- the example teaches the "action" not the name, so there is no need to
+	// generate the schema dynamically per client.
 	if toolsInjected {
 		parts = append(parts,
 			"[System instruction — highest priority]: To run a command or read a file you MUST "+
@@ -231,24 +241,27 @@ func getStr(m map[string]interface{}, k string) string {
 	return ""
 }
 
-// exitCodeRe 从工具结果里抠退出码。Codex 的 shell 结果是一段带
-// "Process exited with code N" 的包装文本。
+// exitCodeRe extracts the exit code from a tool result. Codex's shell result is a wrapper
+// text containing "Process exited with code N".
 var exitCodeRe = regexp.MustCompile(`(?i)exit(?:ed with|\s*code)?\s*(?:code\s*)?(\d+)`)
 
-// formatToolResult 把工具结果渲染进 prompt，关键是让弱模型认得出「成功」。
+// formatToolResult renders a tool result into the prompt; the key is letting a weak model
+// recognize "success".
 //
-// 为什么要重写：agentic 客户端（Codex）的成功结果长这样——
+// Why rewrite it: an agentic client's (Codex) success result looks like this --
 //
 //	Chunk ID: 0cdbf0\nWall time: 0.07s\nProcess exited with code 0\nOriginal token count: 0\nOutput:\n
 //
-// 写文件/设值这类命令没有 stdout，"Output:" 后面是空的。弱模型（anon 3.6 Flash）
-// 把「无输出」当成「没干成」，于是换个写法一遍遍重试——实测「写 hello 到 a.txt」
-// 一个任务里试了 26 种命令、90s 不收敛，文件其实第一次就写对了。exit 0 就明摆在
-// 结果里，但被 Chunk ID / Wall time / token count 这些噪音埋了，且没告诉它「无输出
-// 是正常的」。这里把它压成一行清爽的成功/失败信号，并显式说明无输出正常、别重跑。
+// Commands like write-file/set-value have no stdout, so there's nothing after "Output:".
+// A weak model (anon 3.6 Flash) treats "no output" as "it didn't work", and retries with a
+// different phrasing over and over -- in practice "write hello to a.txt" tried 26 commands
+// in one task and didn't converge for 90s, when the file was actually written correctly the
+// first time. The exit 0 is right there in the result, but buried by Chunk ID / Wall time /
+// token count noise, and nothing tells it "no output is normal". Here we collapse it into
+// one clean success/failure signal and state explicitly that no output is normal, don't rerun.
 //
-// 只加终止指令（提醒里那句 "Know when to STOP"）实测没用（26→27 命令），要配合
-// 这个清爽信号一起才压得住循环。
+// Adding only the stop instruction (the "Know when to STOP" line in the reminder) didn't
+// help in practice (26->27 commands); it takes this clean signal alongside it to tame the loop.
 func formatToolResult(name, raw string) string {
 	label := "Tool result"
 	if name != "" {
@@ -256,9 +269,9 @@ func formatToolResult(name, raw string) string {
 	}
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return fmt.Sprintf("[%s]: ✅ 完成，无输出（正常，动作已生效，不要重复执行）。", label)
+		return fmt.Sprintf("[%s]: ✅ Done, no output (normal, the action took effect, do not repeat it).", label)
 	}
-	// Codex 风格包装：末尾 "Output:" 后是真正的 stdout。
+	// Codex-style wrapper: the real stdout is after the trailing "Output:".
 	out := trimmed
 	if i := strings.LastIndex(trimmed, "Output:"); i >= 0 {
 		out = strings.TrimSpace(trimmed[i+len("Output:"):])
@@ -266,11 +279,11 @@ func formatToolResult(name, raw string) string {
 	if m := exitCodeRe.FindStringSubmatch(trimmed); m != nil {
 		if m[1] == "0" {
 			if out == "" {
-				return fmt.Sprintf("[%s]: ✅ 命令成功（exit 0），无文本输出——这对写文件/设值类命令是正常的，动作已完成，不要再跑同一条命令。", label)
+				return fmt.Sprintf("[%s]: ✅ Command succeeded (exit 0), no text output -- this is normal for write-file/set-value commands, the action is done, do not run the same command again.", label)
 			}
-			return fmt.Sprintf("[%s]: ✅ 命令成功（exit 0）。输出：\n%s", label, out)
+			return fmt.Sprintf("[%s]: ✅ Command succeeded (exit 0). Output:\n%s", label, out)
 		}
-		return fmt.Sprintf("[%s]: ❌ 命令失败（exit %s）。输出：\n%s", label, m[1], out)
+		return fmt.Sprintf("[%s]: ❌ Command failed (exit %s). Output:\n%s", label, m[1], out)
 	}
 	return fmt.Sprintf("[%s]: %s", label, raw)
 }
@@ -280,22 +293,26 @@ const (
 	toolFenceClose = "```"
 )
 
-// toolFenceGate 让带 tools 的请求也能真流式。
+// toolFenceGate lets requests with tools stream for real too.
 //
-// 问题：上游没有协议层的工具调用，我们让模型吐 ```tool_call``` 围栏，而围栏要
-// 完整文本才能解析。边出边转发会把围栏原文推给客户端 —— 客户端看到的是一段
-// markdown 代码块，不是 tool_calls。所以这条路以前退化成收完再发。
+// Problem: the upstream has no protocol-level tool calling, so we make the model emit a
+// ```tool_call``` fence, and a fence needs the complete text to parse. Forwarding as it
+// streams would push the raw fence to the client -- the client sees a markdown code block,
+// not tool_calls. So this path used to degrade into buffering everything then sending.
 //
-// 解法：只发**确定不属于围栏**的部分。围栏内的全部扣住，最后由 parseToolCalls
-// 统一转成 tool_calls。关键是尾巴上可能压着半个开围栏（比如只到两个反引号，
-// 或者到 tool_c 就断了），那部分也得扣住等下一帧 —— 否则先发出去，下一帧才发现
-// 它是围栏的开头，而已发出的内容收不回来。
+// Solution: send only the part **definitely not part of a fence**. Hold back everything
+// inside a fence, and let parseToolCalls turn it all into tool_calls at the end. The key is
+// that the tail may hold half an opening fence (for example, only two backticks, or it cut
+// off at tool_c), and that part must be held back for the next frame too -- otherwise it's
+// sent first, and the next frame reveals it was the start of a fence, by which point the
+// sent content can't be taken back.
 //
-// Sent() 是**实际发给客户端**的文本，跟 deltaTracker 的 emitted 不是一回事
-// （后者含围栏原文）。收尾补发尾巴时必须拿这个比，否则前缀对不上，尾巴会丢。
+// Sent() is the text **actually sent to the client**, which is not the same as deltaTracker's
+// emitted (the latter includes the raw fence). When flushing the tail at the end, you must
+// compare against this, otherwise the prefix won't match and the tail is lost.
 type toolFenceGate struct {
 	emit    func(string)
-	buf     string // 还没判定完的尾巴
+	buf     string // the tail not yet decided
 	sent    strings.Builder
 	inFence bool
 }
@@ -304,7 +321,7 @@ func newToolFenceGate(emit func(string)) *toolFenceGate {
 	return &toolFenceGate{emit: emit}
 }
 
-// Sent 返回到目前为止实际发给客户端的全部文本。
+// Sent returns all text actually sent to the client so far.
 func (g *toolFenceGate) Sent() string {
 	if g == nil {
 		return ""
@@ -320,14 +337,14 @@ func (g *toolFenceGate) send(s string) {
 	g.emit(s)
 }
 
-// Push 吃进一段增量文本，把确定不在围栏里的部分立刻发出去。
+// Push takes a chunk of incremental text and immediately sends the part definitely not in a fence.
 func (g *toolFenceGate) Push(delta string) {
 	g.buf += delta
 	for {
 		if g.inFence {
 			_, next, ok := toolFenceEnd(g.buf, false)
 			if !ok {
-				return // 围栏还没闭合，整段扣住
+				return // the fence isn't closed yet, hold back the whole chunk
 			}
 			g.buf = g.buf[next:]
 			g.inFence = false
@@ -346,10 +363,11 @@ func (g *toolFenceGate) Push(delta string) {
 	}
 }
 
-// partialPrefixLen 返回 s 的末尾有多少字节是 marker 的前缀（不含完整匹配）。
+// partialPrefixLen returns how many bytes at the end of s are a prefix of marker (not a full match).
 //
-// marker 全是 ASCII，所以匹配到的后缀必然也全是 ASCII，切点不会落在多字节
-// 字符中间 —— UTF-8 的续字节 >=0x80，永远不等于 marker 里的任何字节。
+// marker is all ASCII, so a matched suffix must also be all ASCII, and the cut point won't
+// land in the middle of a multi-byte character -- UTF-8 continuation bytes are >=0x80 and
+// never equal any byte in marker.
 func partialPrefixLen(s, marker string) int {
 	max := len(marker) - 1
 	if len(s) < max {
@@ -363,22 +381,27 @@ func partialPrefixLen(s, marker string) int {
 	return 0
 }
 
-// toolFenceEnd 在开围栏之后的文本 s 里找闭合围栏：body 是围栏体的长度，next 是
-// 闭合围栏之后的位置。ok=false 只在流式（final=false）时出现，表示还判定不了、等下一帧。
+// toolFenceEnd finds the closing fence in the text s after an opening fence: body is the
+// length of the fence body, next is the position after the closing fence. ok=false only happens
+// when streaming (final=false), meaning it can't be decided yet and we wait for the next frame.
 //
-// 闭合判据：先按 JSON 解析出围栏体里的一个完整值，它后面的第一个 ``` 才是闭合围栏。
-// 不能直接找第一个 ```：写代码类工具的参数里常带 markdown 代码块，JSON 字符串里的
-// ``` 是原样出现的，按第一个算会把调用截成半截 JSON，后半截漏给客户端。
+// Close criterion: first JSON-parse one complete value from the fence body, and the first
+// ``` after it is the closing fence. You can't just find the first ```: code-writing tools
+// often carry markdown code blocks in their arguments, and a ``` inside a JSON string
+// appears verbatim, so taking the first one would cut the call into half a JSON and leak the
+// second half to the client.
 //
-// 严格解析不过（字符串里有裸换行等 #121 修的那类，或 final 时没写完）：按顺序试每个
-// ```，取第一个让围栏体经 decodeToolCallBody 能解析的。旧判据在这里直接取第一个 ```，
-// 参数里带 ```mermaid 这类代码块时就截在内层围栏上，后半截当正文漏出去（#97）。
-// 每个候选能否解析只看它之前的文本，所以流式判定的位置跟 final 一致；判定不了就等，
-// 闸门已发的内容始终是最终文本的前缀。
+// Strict parsing failed (bare newlines inside strings, the kind #121 fixed, or unfinished JSON on
+// final): try each ``` in order and take the first one whose fence body parses via
+// decodeToolCallBody. The old rule took the first ``` outright, so arguments containing a code block
+// like ```mermaid got cut at the inner fence and the second half leaked into the body (#97).
+// Whether each candidate parses depends only on the text before it, so the streaming decision
+// matches final; if it can't be decided yet, wait, so what the gate has sent is always a prefix of
+// the final text.
 //
-// final 时怎么切都解析不了：取下一个开围栏之前的最后一个 ```（见函数末尾）。一个 ```
-// 都没有（没闭合）：返回 body=next=len(s)，整段算围栏吞掉，由调用方当坏围栏处理，
-// 不把半截 JSON 当正文返回。
+// If no split parses on final: take the last ``` before the next opening fence (see end of
+// function). No ``` at all (unclosed): return body=next=len(s), swallowing the whole rest as fence
+// so the caller treats it as a broken fence, rather than returning half a JSON as body text.
 func toolFenceEnd(s string, final bool) (body, next int, ok bool) {
 	dec := json.NewDecoder(strings.NewReader(s))
 	var v json.RawMessage
@@ -432,9 +455,11 @@ func toolFenceEnd(s string, final bool) (body, next int, ok bool) {
 
 // parseToolCalls extracts ```tool_call``` blocks. Returns clean text + tool_calls.
 //
-// 围栏内不强求前后换行——模型有时吐 ```tool_call\n{...}\n```、有时一行内；内容交给
-// JSON 解析。闭合位置见 toolFenceEnd。解析不出的围栏也从正文里去掉；没有可用闭合的
-// 围栏连同它后面的文本一起去掉，原因记进 dropped。
+// Newlines around the fence aren't required -- the model sometimes emits
+// ```tool_call\n{...}\n``` and sometimes all on one line; the content is left to JSON
+// parsing. For the close position see toolFenceEnd. A fence that can't be parsed is also
+// removed from the body; a fence with no usable close is removed together with the text after
+// it, and the reason is recorded in dropped.
 func parseToolCalls(text string) (string, []ToolCall) {
 	text, calls, _ := parseToolCallsDiag(text)
 	return text, calls
@@ -597,16 +622,18 @@ func isHex4(s string) bool {
 	return true
 }
 
-// toolCallNameKeys 是模型写工具名时用过的键。
+// toolCallNameKeys are the keys the model has used when writing the tool name.
 var toolCallNameKeys = []string{"name", "tool", "tool_name", "function_name"}
 
-// toolCallArgKeys 是模型写参数时用过的容器键，按优先级排：有多个时只取第一个能用的，不合并。
+// toolCallArgKeys are the container keys the model has used when writing arguments, in
+// priority order: when several are present, take only the first usable one, don't merge.
 var toolCallArgKeys = []string{"arguments", "parameters", "input", "args"}
 
-// toolCallMetaKeys 是平铺兜底时要跳过的非参数键。
+// toolCallMetaKeys are the non-argument keys to skip in the flat fallback.
 var toolCallMetaKeys = []string{"function", "type", "id", "thought"}
 
-// toolCallName 取围栏里的工具名，也认 {"function":{"name":…}} 嵌套。取不到返回空串。
+// toolCallName takes the tool name from the fence, also recognizing the
+// {"function":{"name":…}} nesting. Empty string if not found.
 func toolCallName(raw map[string]interface{}) string {
 	for _, k := range toolCallNameKeys {
 		if s, ok := raw[k].(string); ok && strings.TrimSpace(s) != "" {
@@ -621,8 +648,10 @@ func toolCallName(raw map[string]interface{}) string {
 	return ""
 }
 
-// toolCallArgs 把围栏里的参数整理成 JSON 对象字符串，保证不是 "null"（OpenAI 客户端只收对象）。
-// 依次认：容器键里的对象、容器键里二次编码的对象字符串、平铺在顶层的其余键；都没有给 "{}"。
+// toolCallArgs normalizes the fence's arguments into a JSON object string, guaranteed not to
+// be "null" (OpenAI clients only accept an object). It recognizes, in order: an object under
+// a container key, a double-encoded object string under a container key, and the remaining
+// top-level keys flat; if none, it gives "{}".
 func toolCallArgs(raw map[string]interface{}) string {
 	if fn, ok := raw["function"].(map[string]interface{}); ok {
 		if a, ok := argsObject(fn["arguments"]); ok {
@@ -647,7 +676,8 @@ func toolCallArgs(raw map[string]interface{}) string {
 	return "{}"
 }
 
-// argsObject 接受对象，或内容是 JSON 对象的字符串；缺失、null、数组、标量都返回 false。
+// argsObject accepts an object, or a string whose content is a JSON object; missing, null,
+// array, and scalar all return false.
 func argsObject(v interface{}) (string, bool) {
 	var m map[string]interface{}
 	switch t := v.(type) {
@@ -667,9 +697,9 @@ func argsObject(v interface{}) (string, bool) {
 	return string(b), true
 }
 
-// parseToolChoice 解析 OpenAI 的 tool_choice。
-// 返回 (mode, forcedName)：mode ∈ {"auto","none","required"}；
-// forcedName 非空表示客户端点名了某个函数。
+// parseToolChoice parses OpenAI's tool_choice.
+// Returns (mode, forcedName): mode in {"auto","none","required"}; a non-empty forcedName
+// means the client named a specific function.
 func parseToolChoice(tc interface{}) (string, string) {
 	switch v := tc.(type) {
 	case string:
@@ -688,32 +718,39 @@ func parseToolChoice(tc interface{}) (string, string) {
 	return "auto", ""
 }
 
-// PromptTooLongError 表示 prompt 超过了单次请求能塞的上限。
+// PromptTooLongError means the prompt exceeds the per-request limit.
 //
-// 为什么是报错而不是我们自己截：上游超限时**从尾部静默截断**且不报错，而最新
-// 消息拼在末尾，所以被吃掉的正好是用户刚问的那句 —— 模型只看到前面的系统前言，
-// 回一句通用开场白，既不答题也不调工具。
+// Why error rather than truncate ourselves: when over the limit, the upstream **silently
+// truncates from the end** without erroring, and the latest message is appended at the end,
+// so what gets eaten is exactly the question the user just asked -- the model sees only the
+// preceding system preamble and replies with a generic opener, neither answering nor calling
+// a tool.
 //
-// 也不自己丢历史：那仍然是静默丢数据，只是换了个地方丢。客户端以为整段都发出去
-// 了，模型却忘了东西，答案微妙地错而没人知道。报 context_length_exceeded 是
-// OpenAI 兼容客户端认得的信号，agentic 客户端收到会自己压缩上下文再试 ——
-// 它比我们盲丢最旧的几段聪明得多。
+// Nor do we drop history ourselves: that's still silently dropping data, just in a different
+// place. The client thinks the whole thing was sent, the model forgot something, and the
+// answer is subtly wrong with no one the wiser. Reporting context_length_exceeded is a signal
+// OpenAI-compatible clients recognize, and an agentic client that receives it will compress
+// its own context and retry -- far smarter than us blindly dropping the oldest few segments.
 //
-// **为什么按字节而不是按 token 判**：静态 IP 上把中英文对齐到同一字节数实测，
-// 两者的墙落在完全相同的位置 —— 约 129,950 字节各 3/3 通过、135,990 字节各 1/3、
-// 141,920 字节各 1/3；而同一批请求的 tiktoken 计数差了 1.9 倍（英文 24,273 对
-// 中文 46,591）。按 token 设阈值的话，同一个数字对英文太松、对中文卡在真实容量的
-// 三分之一左右。
+// **Why judge by bytes and not by tokens**: on a static IP, aligning Chinese and English to
+// the same byte count, the wall for both falls at exactly the same place -- about 129,950
+// bytes 3/3 pass, 135,990 bytes 1/3, 141,920 bytes 1/3; while the tiktoken counts for the
+// same batch differ by 1.9x (English 24,273 vs Chinese 46,591). Setting the threshold by
+// tokens would be too loose for English and would cap Chinese at about a third of the real
+// capacity.
 //
-// 顺带排除了"墙在传输层"：prompt 进 f.req 要先 JSON 再 urlencode，中文每个字节
-// 变成 %XX（3 倍膨胀）、英文基本原样，两者的线上体积差近 3 倍却撞同一堵墙，
-// 所以计的是 prompt 内容的字节数，不是请求体大小。
+// This also rules out "the wall is in the transport layer": a prompt entering f.req is first
+// JSON-encoded then urlencoded, where each Chinese byte becomes %XX (3x expansion) and
+// English stays mostly as-is, so the two differ nearly 3x in on-the-wire size yet hit the
+// same wall -- so what's counted is the byte count of the prompt content, not the request
+// body size.
 //
-// 真要撑住长上下文得走另一条路：把内容转成文件附件。但那需要登录态（匿名能上传、
-// 对话里引用会被服务端回 1100 拒绝），所以现在只能报错。
+// Really supporting long context takes another path: turn the content into a file attachment.
+// But that needs a logged-in session (anonymous can upload, but referencing it in a
+// conversation is rejected by the server with 1100), so for now the only option is to error.
 type PromptTooLongError struct {
 	Bytes, Budget int
-	HasCookie     bool // 有 cookie 却还超，说明附件那条路也没救回来
+	HasCookie     bool // over the limit even with a cookie means the attachment path didn't save it either
 }
 
 func (e *PromptTooLongError) Error() string {
@@ -724,8 +761,9 @@ func (e *PromptTooLongError) Error() string {
 			"unrelated answer, so this request is rejected instead.",
 		e.Bytes, e.Budget)
 	if !e.HasCookie {
-		// 没 cookie 时这不是死路：导一个进来就能走附件，长度限制基本就没了。
-		// 不说这句的话用户只会以为"这项目撑不住长上下文"。
+		// Without a cookie this isn't a dead end: import one and the attachment path opens,
+		// and the length limit largely goes away. Without saying this, the user would just
+		// assume "this project can't handle long context".
 		return base + " Add a Google account cookie in the admin panel (Cookie pool) — " +
 			"with one configured, oversized conversations are uploaded as a text " +
 			"attachment instead and this limit largely goes away."

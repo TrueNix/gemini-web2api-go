@@ -7,8 +7,9 @@ package app
 // Retry-After, and a running job fails with the same code and the earliest reset, so
 // the client can wait instead of resubmitting into a pool that cannot make videos.
 //
-// 冷却到 Google 写在拒绝那一轮里的重置时间（videoQuotaError.ResetAt）；那一轮没写时
-// 按 videoCooldownDefault。只放内存：重启后每个用完的号再被拒一次（不耗额度）就记回来。
+// Cool down until the reset time Google wrote in that rejection round (videoQuotaError.ResetAt);
+// when that round didn't write one, use videoCooldownDefault. Memory-only: after a restart,
+// each exhausted account is recorded again once it's rejected once more (which costs no quota).
 
 import (
 	"fmt"
@@ -24,11 +25,12 @@ const (
 
 var (
 	videoCooldownMu sync.Mutex
-	videoCooldown   = map[int64]int64{} // account id → unix time its video budget resets
+	videoCooldown   = map[int64]int64{} // account id -> unix time its video budget resets
 )
 
-// markVideoExhausted 把号放进视频冷却，到 reset（unix 秒）为止。reset 不在
-// (现在, 现在+videoCooldownMax] 里（0 = 拒绝里没写，或时间戳不像重置时间）就按默认时长。
+// markVideoExhausted puts the account into video cooldown until reset (unix seconds). If reset
+// is not in (now, now+videoCooldownMax] (0 = not written in the rejection, or the timestamp
+// doesn't look like a reset time), use the default duration.
 func markVideoExhausted(id, reset int64) {
 	if id <= 0 {
 		return
@@ -41,7 +43,7 @@ func markVideoExhausted(id, reset int64) {
 	videoCooldownMu.Lock()
 	videoCooldown[id] = until
 	videoCooldownMu.Unlock()
-	logf("[video] 账号 #%d 视频额度用完，%s 前新视频跳过它", id, time.Unix(until, 0).Format("15:04"))
+	logf("[video] account #%d video quota exhausted, skipping it for new videos until %s", id, time.Unix(until, 0).Format("15:04"))
 }
 
 // videoCoolingAccounts returns the accounts still in their cooldown (expired ones are dropped).

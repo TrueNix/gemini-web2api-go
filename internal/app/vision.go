@@ -10,23 +10,28 @@ import (
 	fhttp "github.com/bogdanfinn/fhttp"
 )
 
-// 读图 / 读视频：把客户端传来的图片或视频上传成附件，再在对话里引用。
+// Reading images / videos: upload the image or video sent by the client as an
+// attachment, then reference it in the conversation.
 //
 // 只有登录态可用 —— 匿名能把文件传上去，但一引用就被服务端回 1100。
 // 附件类型位：1=图片、2=视频、3=普通文件、4=音频，跟上传和引用共用一套（见 gemini.go 文件元组）。
 // 视频实测（抓包）：上传同一条 resumable、payload 文件元组第 2 位填 2、mime video/mp4，
 // 模型能读出视频内容（回「这是一个包含图标动画的短片」）。
 
-// 单张图的大小上限。上游没给明确数字，取一个既能覆盖正常截图、又不至于让一次
-// 请求拖太久的值。超了直接报错而不是硬传 —— 传上去被拒的话错误信息更难懂。
+// Per-image size limit. The upstream gives no explicit number; pick a value that
+// covers normal screenshots without dragging a single request out too long.
+// Exceeding it errors out rather than forcing the upload -- a rejected upload
+// yields a more confusing error message.
 const maxImageBytes = 12 * 1024 * 1024
 
-// 视频体积上限。视频 base64 塞进 JSON 请求体，太大会让一次请求拖很久，取一个
-// 既能覆盖常见短片、又不至于把请求挂死的值。超了直接报错。
+// Video size limit. Video base64 is stuffed into the JSON request body; too large
+// drags a single request out for a long time, so pick a value that covers common
+// short clips without hanging the request. Exceeding it errors out.
 const maxVideoBytes = 50 * 1024 * 1024
 
-// pendingUpload 是还没上传的附件。真正上传要等挑完账号和出口，
-// 所以从 handler 到 streamGenerate 之间先这样带着。
+// pendingUpload is an attachment not yet uploaded. The actual upload has to wait
+// until the account and egress are chosen, so it is carried like this between the
+// handler and streamGenerate.
 type pendingUpload struct {
 	Data []byte
 	Name string
@@ -145,7 +150,7 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// materializeImage 把一个图片来源变成待上传的字节。
+// materializeImage turns an image source into bytes ready to upload.
 func materializeImage(src, proxyURL string, idx int) (pendingUpload, error) {
 	if strings.HasPrefix(src, "data:") {
 		return decodeDataURL(src, idx)
@@ -156,7 +161,7 @@ func materializeImage(src, proxyURL string, idx int) (pendingUpload, error) {
 	return pendingUpload{}, fmt.Errorf("image %d: unsupported source (want a data: URL or http(s) link)", idx)
 }
 
-// decodeDataURL 解析 data:<mime>;base64,<数据>。
+// decodeDataURL parses data:<mime>;base64,<data>.
 func decodeDataURL(src string, idx int) (pendingUpload, error) {
 	comma := strings.Index(src, ",")
 	if comma < 0 {
@@ -182,8 +187,9 @@ func decodeDataURL(src string, idx int) (pendingUpload, error) {
 	return newMediaUpload(data, mime, idx)
 }
 
-// fetchImage 下载远程图片。走跟正式请求同一个出口：图从别的 IP 拉、对话从这个 IP 发，
-// 除了慢一点没别的好处，还多暴露一个出口。
+// fetchImage downloads a remote image. It uses the same egress as the real
+// request: pulling the image from a different IP while the conversation is sent
+// from this IP buys nothing but extra latency and exposes one more egress.
 func fetchImage(src, proxyURL string, idx int) (pendingUpload, error) {
 	var body []byte
 	var ctype string
@@ -264,7 +270,8 @@ func newMediaUpload(data []byte, mime string, idx int) (pendingUpload, error) {
 	}, nil
 }
 
-// mediaExt 按 mime 给个扩展名。文件名会显示给模型看，扩展名对不上容易让它误判。
+// mediaExt gives an extension based on the mime. The filename is shown to the
+// model, and a mismatched extension can easily cause it to misjudge.
 func mediaExt(mime string) string {
 	switch mime {
 	case "image/jpeg", "image/jpg":

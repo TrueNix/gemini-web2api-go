@@ -108,7 +108,7 @@ func TestExtendRequiresCompletedParentWithConvRef(t *testing.T) {
 	if w.Code != 409 {
 		t.Fatalf("parent without conv ref should be 409, got %d %s", w.Code, w.Body)
 	}
-	// 会话引用齐全，但生成时临时对话 / 自动删会话开着 → 会话已不在，也是 409
+	// Conversation references are complete, but temporary chat / auto-delete conversation was on at generation time → the conversation is gone, also a 409
 	gone := &videoJob{ID: "video_parent2", Status: "completed", Model: "gemini-video", CreatedAt: time.Now().Unix(),
 		accountID: 1, cid: "c_1", rid: "r_1", rcid: "rc_1", convKept: false}
 	putVideoJob(gone)

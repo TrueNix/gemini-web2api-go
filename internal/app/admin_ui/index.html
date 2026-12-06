@@ -3,16 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>gemini-web2api 管理面板</title>
-<!-- Chart.js 随二进制一起 embed，不走 CDN：内网/离线部署也要能开面板 -->
+<title>gemini-web2api Admin Panel</title>
+<!-- Chart.js is embedded in the binary, not loaded from a CDN: the panel must open on intranet/offline deployments too -->
 <script src="chart.umd.min.js"></script>
 <style>
-  /* ── Gemini 设计语言（亮色）────────────────────────────────────────────
-     照 gemini.google.com 本体：页面是带蓝调的白(#F8FAFD)，卡片纯白**不描边**，
-     靠底色反差和 16px 圆角分离——满屏描边会让页面变成一堆盒子，这是最不像
-     Gemini 的做法。侧栏与页面同色、无分隔线，可折叠；选中态是 Material 3 的
-     secondary-container(#D3E3FD) 配 #0B57D0。
-     品牌三色（蓝→紫→粉）全站只出现在一个地方：那条封禁红线轨道。 */
+  /* ── Gemini design language (light) ────────────────────────────────────────────
+     Following gemini.google.com itself: the page is a blue-tinted white (#F8FAFD), cards are pure white **with no border**,
+     separated by background contrast and 16px rounded corners — borders everywhere would turn the page into a pile of boxes, which is the least
+     Gemini-like approach. The sidebar is the same color as the page, with no divider line, and is collapsible; the selected state is Material 3's
+     secondary-container (#D3E3FD) with #0B57D0.
+     The three brand colors (blue→purple→pink) appear in only one place across the whole site: that ban-threshold track. */
   :root {
     --g-blue: #4285F4;
     --g-purple: #9B72CB;
@@ -57,7 +57,7 @@
   #app { display: flex; min-height: 100vh; }
   ::selection { background: var(--nav-on); }
 
-  /* ── 侧栏 ───────────────────────────────────────────────────────────── */
+  /* ── Sidebar ───────────────────────────────────────────────────────────── */
   .sidebar {
     width: var(--sb-w); flex: 0 0 var(--sb-w); padding: 10px 12px 14px;
     display: flex; flex-direction: column;
@@ -111,12 +111,12 @@
   .logout-btn svg { width: 18px; height: 18px; flex: none; fill: currentColor; }
   .logout-btn:hover { background: var(--fail-bg); color: var(--fail); }
   .logout-btn:focus-visible { outline: 2px solid var(--g-blue); outline-offset: 2px; }
-  /* 折叠时状态行藏起来，但退出按钮必须留着——否则收起侧栏就没法登出了 */
+  /* When collapsed the status rows are hidden, but the logout button must stay — otherwise collapsing the sidebar would leave no way to log out */
   .sidebar.collapsed .side-foot { padding: 12px 8px 2px; }
   .sidebar.collapsed #sideStat, .sidebar.collapsed .sf-sep { display: none; }
   .sidebar.collapsed .logout-btn { justify-content: center; padding: 9px 0; }
 
-  /* ── 内容区 ─────────────────────────────────────────────────────────── */
+  /* ── Content area ─────────────────────────────────────────────────────────── */
   .content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .topbar {
     height: var(--topbar-h); flex: none; display: flex; align-items: center;
@@ -136,7 +136,7 @@
     gap: 12px; min-height: 32px;
   }
 
-  /* ── 卡片：纯白无描边 ───────────────────────────────────────────────── */
+  /* ── Cards: pure white, no border ───────────────────────────────────────────────── */
   .panel, .card {
     background: var(--card); border-radius: var(--r-card);
     padding: 20px 22px; margin-bottom: 14px; box-shadow: var(--shadow);
@@ -158,7 +158,7 @@
                 line-height: 1.2; color: var(--text); font-variant-numeric: tabular-nums; }
   .kpi .sub { color: var(--muted); font-size: 11.5px; margin-top: 3px; }
 
-  /* ── 表格 ───────────────────────────────────────────────────────────── */
+  /* ── Tables ───────────────────────────────────────────────────────────── */
   table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
   th { text-align: left; color: var(--muted); font-weight: 500; font-size: 12px;
        padding: 9px 10px; border-bottom: 1px solid var(--outline-soft); white-space: nowrap; }
@@ -171,11 +171,11 @@
   td.num { font-variant-numeric: tabular-nums; }
   .empty { text-align: center; color: var(--muted); padding: 36px 0; }
 
-  /* ── 按钮 ───────────────────────────────────────────────────────────── */
+  /* ── Buttons ───────────────────────────────────────────────────────────── */
   .btn, .controls button, button.btn {
-    /* all:unset 会把 box-sizing 重置成 content-box（它的优先级高于 * 选择器），
-       于是任何设了 width 的按钮都会多出左右 padding 的宽度而溢出容器。
-       登录页的整宽按钮就是这么撑出卡片的。 */
+    /* all:unset resets box-sizing to content-box (its specificity beats the * selector),
+       so any button with a set width would gain the left+right padding width and overflow its container.
+       The full-width button on the login page overflowed its card exactly this way. */
     all: unset; box-sizing: border-box;
     cursor: pointer; font-family: var(--sans); font-size: 13px;
     padding: 8px 18px; border-radius: var(--r-pill); white-space: nowrap;
@@ -204,7 +204,7 @@
   select { cursor: pointer; }
   select:focus, input:focus, textarea:focus { border-color: var(--g-blue); background: var(--card); }
 
-  /* ── 徽标 ───────────────────────────────────────────────────────────── */
+  /* ── Badges ───────────────────────────────────────────────────────────── */
   .badge { display: inline-block; padding: 3px 10px; border-radius: var(--r-pill);
            font-size: 11.5px; line-height: 1.4; white-space: nowrap;
            background: var(--surface-hi); color: var(--muted); }
@@ -221,9 +221,9 @@
   .muted { color: var(--muted); }
   .truncate { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hint, .desc { color: var(--muted); font-size: 12.5px; line-height: 1.6; }
-  /* 卡片抬头下面那句说明，统一走这个类，不再每处写一遍 inline style */
+  /* The description line under a card heading uses this class uniformly, instead of writing an inline style each time */
   .lede { color: var(--muted); font-size: 12.5px; line-height: 1.65; margin-bottom: 12px; }
-  /* 只读的键值表：没有表头，左列窄且不换行 */
+  /* Read-only key-value table: no header, left column narrow and no wrapping */
   table.kv td { padding: 9px 0; font-size: 12.5px; }
   table.kv td:first-child { width: 92px; color: var(--muted); white-space: nowrap;
                             padding-right: 12px; }
@@ -231,7 +231,7 @@
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .field { margin-bottom: 14px; }
   .field .label { display: block; margin-bottom: 6px; font-size: 13px; }
-  /* 折叠说明：Gemini 的界面不堆长段落，细节收进来 */
+  /* Collapsible note: the Gemini UI doesn't stack long paragraphs, so details are tucked inside */
   details.note { margin-bottom: 12px; }
   details.note > summary { cursor: pointer; color: var(--nav-on-fg); font-size: 12.5px;
                            list-style: none; display: inline-flex; align-items: center; gap: 4px; }
@@ -239,7 +239,7 @@
   details.note > summary::after { content: "▾"; font-size: 10px; }
   details.note[open] > summary::after { content: "▴"; }
 
-  /* ── 关于 / 检查更新 ──────────────────────────────────────────────────── */
+  /* ── About / check for updates ──────────────────────────────────────────────────── */
   .link { color: var(--nav-on-fg); text-decoration: none; }
   .link:hover { text-decoration: underline; }
   a.icon-btn { color: var(--muted); }
@@ -264,9 +264,9 @@
                        margin-top: 8px; padding: 12px 14px; background: var(--bg);
                        border-radius: 12px; }
 
-  /* ── 运行时配置表单 ─────────────────────────────────────────────────
-     原来一项一整行（标签 | 输入 | 提示），12 项就是 12 行、右边三分之二空着，
-     整页拉到 2200px。改成按语义分组、组内自适应多列，标签压在输入框上方。 */
+  /* ── Runtime config form ─────────────────────────────────────────────────
+     Originally one item per full row (label | input | hint); 12 items meant 12 rows with the right two-thirds empty,
+     stretching the page to 2200px. Changed to semantic groups with auto multi-column within a group, and the label stacked above the input. */
   .cfg-group { margin-bottom: 22px; }
   .cfg-group:last-of-type { margin-bottom: 0; }
   .cfg-group > h3 { font-size: 12px; font-weight: 500; color: var(--muted);
@@ -279,7 +279,7 @@
   .cfg-item input[type=text], .cfg-item input[type=number], .cfg-item select { width: 100%; }
   .cfg-item.wide { grid-column: 1 / -1; }
   .rthint { color: var(--muted); font-size: 11.5px; line-height: 1.45; margin-top: 5px; }
-  /* 开关：一项一整行，开关在左、标题和说明在右 */
+  /* Toggles: one item per full row, toggle on the left, title and description on the right */
   .cfg-toggles.after-grid { margin-top: 10px; }
   .cfg-toggle { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 14px;
                 align-items: start; padding: 12px 0; border-top: 1px solid var(--outline-soft); }
@@ -298,10 +298,10 @@
   .cfg-actions { display: flex; gap: 8px; align-items: center; margin-top: 20px;
                  padding-top: 16px; border-top: 1px solid var(--outline-soft); }
 
-  /* ── signature：距离封禁红线 ─────────────────────────────────────────
-     实测单出口打 80-180 次后被 Google 重定向到 sorry 页，轨道取下沿 80。
-     这个区间是本项目独有的知识，也是部署时唯一真正要盯的东西——所以它是
-     面板主角，放首屏右栏与趋势图齐平。三色渐变全站只用在这一条轨道上。 */
+  /* ── signature: distance to the ban threshold ─────────────────────────────────────────
+     Measured: a single exit gets redirected to Google's sorry page after 80-180 requests, so the track takes the lower bound, 80.
+     This range is knowledge unique to this project, and the one thing really worth watching on a deployment — so it is the
+     panel's centerpiece, placed in the top-of-page right column level with the trend chart. The three-color gradient is used on this one track across the whole site. */
   .slot { padding: 13px 0; border-bottom: 1px solid var(--outline-soft); }
   .slot:first-of-type { padding-top: 2px; }
   .slot:last-child { border-bottom: none; padding-bottom: 2px; }
@@ -322,11 +322,11 @@
   .slot-note.danger { color: var(--fail); font-weight: 500; }
   .slot-scroll { max-height: 262px; overflow-y: auto; }
 
-  /* ── 图表 ───────────────────────────────────────────────────────────── */
+  /* ── Charts ───────────────────────────────────────────────────────────── */
   .chart-wrap { position: relative; height: 262px; width: 100%; }
   .chart-wrap canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; }
 
-  /* ── 定高列表：撑满视口，不被数据撑开 ───────────────────────────────── */
+  /* ── Fixed-height list: fills the viewport, not stretched open by the data ───────────────────────────────── */
   .page-fill { display: flex; flex-direction: column;
                height: calc(100vh - var(--topbar-h) - 44px); margin-bottom: 0; }
   .table-scroll { flex: 1; min-height: 0; overflow: auto; }
@@ -336,10 +336,10 @@
            font-size: 13px; border-top: 1px solid var(--outline-soft); }
   .pager-btns { display: flex; align-items: center; gap: 6px; }
 
-  /* ── 登录 ───────────────────────────────────────────────────────────── */
-  /* align-self 不能省：#app 是 flex 容器，登录态下 .login-box 是唯一子项，
-     默认 align-items:stretch 会把它拉到容器满高（100vh 减上下 margin），
-     卡片底下就空出一大片。这里让它按内容高度，横向仍靠 auto margin 居中。 */
+  /* ── Login ───────────────────────────────────────────────────────────── */
+  /* align-self can't be dropped: #app is a flex container, and in the login state .login-box is the only child,
+     so the default align-items:stretch would stretch it to full container height (100vh minus top/bottom margin),
+     leaving a big empty space below the card. Here it sizes to content height, still centered horizontally by auto margin. */
   .login-box { align-self: flex-start; width: 372px; max-width: 92vw;
                margin: 16vh auto; background: var(--card);
                border-radius: 28px; padding: 34px 32px;
@@ -350,7 +350,7 @@
   .login-box .btn { width: 100%; text-align: center; background: var(--nav-on-fg); color: #fff; }
   .login-box .btn:hover { background: #0A4FBC; }
 
-  /* ── 弹窗 ───────────────────────────────────────────────────────────── */
+  /* ── Modal ───────────────────────────────────────────────────────────── */
   .modal-overlay { position: fixed; inset: 0; background: rgba(32,33,36,.45);
                    display: flex; align-items: center; justify-content: center; z-index: 50; }
   .modal { background: var(--card); border-radius: 28px; padding: 26px 28px;
@@ -359,10 +359,10 @@
   .modal-body { margin: 14px 0 18px; }
   .modal-err { color: var(--fail); font-size: 12.5px; margin-bottom: 10px; }
 
-  /* 导入 Cookie 时粘贴框下面的识别预览 */
+  /* Recognition preview under the paste box when importing a Cookie */
   .ck-extra { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
   .field label .req { color: var(--fail); }
-  /* 导入 Cookie 的 JSON 框要宽一点，窄屏下别把弹窗撑爆 */
+  /* The Cookie import JSON box is a bit wider; don't let the modal blow up on a narrow screen */
   .modal.wide { width: min(620px, 94vw); }
 
   @media (max-width: 1100px) { .grid-main { grid-template-columns: 1fr; } }
@@ -415,8 +415,8 @@
 <body>
 <div id="app"></div>
 <script>
-// 单出口能打多少次的实测区间是 80-180，取下沿当参考线。
-// 它不是一条硬线：能打多少主要看连接复用和出口质量，而平缓节奏几乎打不满。
+// The measured range for how many requests a single exit can make is 80-180; the lower bound is used as the reference line.
+// It isn't a hard line: how many you can make depends mainly on connection reuse and exit quality, and a steady pace barely reaches it.
 const BAN_LINE = 80;
 
 const api = async (path, opts = {}) => {
@@ -444,22 +444,22 @@ const pages = {
     const usage = await api('api/usage');
     return `
       <div class="kpi-row">
-        <div class="kpi"><div class="label">24 小时请求</div><div class="value">${fmt.num(stats.total_requests)}</div></div>
-        <div class="kpi"><div class="label">成功率</div><div class="value">${fmt.pct(stats.success_rate)}</div>
-          <div class="sub">${fmt.num(stats.success)} 成功 · ${fmt.num(stats.failures)} 失败</div></div>
-        <div class="kpi"><div class="label">平均延迟</div><div class="value">${fmt.ms(stats.avg_ms)}</div></div>
-        <div class="kpi"><div class="label">输入 Token</div><div class="value">${fmt.num(stats.prompt_tokens)}</div></div>
-        <div class="kpi"><div class="label">输出 Token</div><div class="value">${fmt.num(stats.output_tokens)}</div></div>
+        <div class="kpi"><div class="label">24h Requests</div><div class="value">${fmt.num(stats.total_requests)}</div></div>
+        <div class="kpi"><div class="label">Success rate</div><div class="value">${fmt.pct(stats.success_rate)}</div>
+          <div class="sub">${fmt.num(stats.success)} success · ${fmt.num(stats.failures)} failed</div></div>
+        <div class="kpi"><div class="label">Avg latency</div><div class="value">${fmt.ms(stats.avg_ms)}</div></div>
+        <div class="kpi"><div class="label">Input Tokens</div><div class="value">${fmt.num(stats.prompt_tokens)}</div></div>
+        <div class="kpi"><div class="label">Output Tokens</div><div class="value">${fmt.num(stats.output_tokens)}</div></div>
       </div>
 
       <div class="grid-main">
         <div class="panel">
-          <h2>请求量与延迟
+          <h2>Requests &amp; latency
             <span class="controls">
               <select id="rangeSel">
-                <option value="24h">最近 24 小时</option>
-                <option value="7d">最近 7 天</option>
-                <option value="30d">最近 30 天</option>
+                <option value="24h">Last 24 hours</option>
+                <option value="7d">Last 7 days</option>
+                <option value="30d">Last 30 days</option>
               </select>
             </span>
           </h2>
@@ -468,8 +468,8 @@ const pages = {
 
         <div class="stack">
         <div class="panel">
-          <h2>距离封禁红线
-            <span class="controls"><button onclick="refreshPage()">刷新</button></span>
+          <h2>Distance to ban threshold
+            <span class="controls"><button onclick="refreshPage()">Refresh</button></span>
           </h2>
           <div class="slot-scroll">
             ${(usage.items || []).map(u => {
@@ -478,10 +478,10 @@ const pages = {
               const pct = Math.min(rph / BAN_LINE * 100, 100);
               const limitPct = limit ? Math.min(limit / BAN_LINE * 100, 100) : null;
               const left = Math.max(BAN_LINE - rph, 0);
-              let noteCls = '', note = `还能再打约 ${left} 次`;
-              if (rph >= BAN_LINE) { noteCls = 'danger'; note = '已越过红线，随时可能被拦'; }
-              else if (rph >= BAN_LINE * 0.75) { noteCls = 'warn'; note = `接近红线，只剩约 ${left} 次`; }
-              else if (rph === 0) { note = '本小时还没有请求'; }
+              let noteCls = '', note = `about ${left} more requests`;
+              if (rph >= BAN_LINE) { noteCls = 'danger'; note = 'Past the threshold, may be blocked at any time'; }
+              else if (rph >= BAN_LINE * 0.75) { noteCls = 'warn'; note = `Near the threshold, only about ${left} left`; }
+              else if (rph === 0) { note = 'No requests this hour yet'; }
               return `<div class="slot">
                 <div class="slot-head">
                   <span class="slot-name">${escapeHtml(t(u.name))}</span>
@@ -490,40 +490,40 @@ const pages = {
                 <div class="track">
                   <div class="fill" style="width:${pct}%"></div>
                   ${limitPct !== null ? `<div class="redline" style="left:${limitPct}%"
-                    title="本地 RPH 限额 ${limit}"></div>` : ''}
+                    title="Local RPH limit ${limit}"></div>` : ''}
                 </div>
-                <div class="slot-note ${noteCls}">${note} · 并发 ${u.inflight}/${u.limit_concurrent || '∞'}
+                <div class="slot-note ${noteCls}">${note} · concurrency ${u.inflight}/${u.limit_concurrent || '∞'}
                   · RPM ${u.rpm}/${u.limit_rpm || '∞'} · RPH ${rph}/${u.limit_rph || '∞'}</div>
               </div>`;
-            }).join('') || '<div class="empty">还没有任何请求经过</div>'}
+            }).join('') || '<div class="empty">No requests have passed through yet</div>'}
           </div>
           <details class="note" style="margin:12px 0 0">
-            <summary>这条线是怎么来的</summary>
+            <summary>Where this line comes from</summary>
             <div class="body">
-              实测单个出口打 <b>80-180 次</b>后会被 Google 重定向到 <code>sorry/index</code>，
-              轨道取的是这个区间的<b>下沿</b>。区间这么宽是因为它主要由连接策略和出口质量
-              决定：同样并发 10，复用连接池能打到 172/177，每次新建连接只有 106/109；
-              静态 IP 上到过 188。<br><br>
-              <b>它不是一条硬线。</b>节奏才是关键 —— 10 次/分钟平缓地打，连打 800 次、
-              跨 110 分钟一次没被拦。所以这条轨道是保守参考，不是"到了就会挂"。<br><br>
-              被拦之后是硬拦（封后 20 分钟内 60 次探测 0 成功），106-121 分钟自动恢复。
-              红竖线是本地 RPH 限额的位置，超了直接返回 429 而不去消耗 Google 配额。
-              要放大产能就在「代理池」加代理，每个代理是独立 slot。
+              Measured: a single exit gets redirected by Google to <code>sorry/index</code> after <b>80-180 requests</b>,
+              and the track takes the <b>lower bound</b> of that range. The range is this wide because it is driven mainly by connection strategy and exit quality:
+              at the same concurrency of 10, a reused connection pool reached 172/177, while a fresh connection each time only 106/109;
+              on a static IP it reached 188.<br><br>
+              <b>It is not a hard line.</b> Pacing is what matters — at a steady 10 per minute, 800 requests in a row
+              across 110 minutes were never blocked. So this track is a conservative reference, not "cross it and you're dead".<br><br>
+              Once blocked it's a hard block (60 probes in the 20 minutes after a block, 0 successes), recovering automatically in 106-121 minutes.
+              The red vertical line marks the local RPH limit; past it, requests return 429 directly without consuming Google quota.
+              To scale capacity, add proxies on the "Proxy Pool" page — each proxy is an independent slot.
             </div>
           </details>
         </div>
 
         <div class="panel">
-          <h2>连通性诊断
-            <span class="controls"><button class="btn" onclick="runTest()">测试一次</button></span>
+          <h2>Connectivity test
+            <span class="controls"><button class="btn" onclick="runTest()">Test once</button></span>
           </h2>
           <select id="testProxy" style="width:100%">
-            <option value="">自动选择（按调度规则）</option>
-            <option value="0">直连主机 IP</option>
+            <option value="">Auto-select (by scheduling rules)</option>
+            <option value="0">Direct (host IP)</option>
           </select>
           <p class="hint" style="margin-top:10px">
-            打一次真实请求看是否通。不消耗限流配额、不写入请求记录。
-            返回 302/429 就是出口进了黑名单，该换 IP。
+            Fire one real request to see if it goes through. Consumes no rate-limit quota and writes no request record.
+            A 302/429 means the exit is blacklisted — time to switch IP.
           </p>
           <div id="testResult" style="display:none; margin-top:12px;"></div>
         </div>
@@ -532,48 +532,48 @@ const pages = {
 
       <div class="grid-2">
         <div class="panel">
-          <h2>按模型分组</h2>
+          <h2>By model</h2>
           <table>
             <colgroup><col style="width:38%"><col style="width:14%"><col style="width:14%"><col style="width:16%"><col style="width:18%"></colgroup>
-            <thead><tr><th>模型</th><th class="nw">请求</th><th class="nw">成功</th><th class="nw">平均</th><th class="nw">Token</th></tr></thead>
+            <thead><tr><th>Model</th><th class="nw">Requests</th><th class="nw">Success</th><th class="nw">Avg</th><th class="nw">Token</th></tr></thead>
             <tbody>${(stats.by_model || []).map(m => `
               <tr><td class="truncate" title="${escapeHtml(m.model)}">${m.model}</td>
                   <td class="num nw">${fmt.num(m.requests)}</td>
                   <td class="num nw">${fmt.num(m.success)}</td>
                   <td class="num nw">${fmt.ms(m.avg_ms)}</td>
                   <td class="num nw">${fmt.num(m.prompt_tokens + m.output_tokens)}</td></tr>`).join('')
-              || '<tr><td colspan="5" class="empty">暂无数据</td></tr>'}
+              || '<tr><td colspan="5" class="empty">No data yet</td></tr>'}
             </tbody>
           </table>
         </div>
         <div class="panel">
-          <h2>按出口分组</h2>
+          <h2>By exit</h2>
           <table>
             <colgroup><col style="width:46%"><col style="width:18%"><col style="width:18%"><col style="width:18%"></colgroup>
-            <thead><tr><th>出口</th><th class="nw">请求</th><th class="nw">成功</th><th class="nw">平均</th></tr></thead>
+            <thead><tr><th>Exit</th><th class="nw">Requests</th><th class="nw">Success</th><th class="nw">Avg</th></tr></thead>
             <tbody>${(stats.by_proxy || []).map(p => `
-              <tr><td class="truncate">${!p.proxy || p.proxy === '(direct)' ? '直连' : escapeHtml(p.proxy)}</td>
+              <tr><td class="truncate">${!p.proxy || p.proxy === '(direct)' ? 'Direct' : escapeHtml(p.proxy)}</td>
                   <td class="num nw">${fmt.num(p.requests)}</td>
                   <td class="num nw">${fmt.num(p.success)}</td>
                   <td class="num nw">${fmt.ms(p.avg_ms)}</td></tr>`).join('')
-              || '<tr><td colspan="4" class="empty">暂无数据</td></tr>'}
+              || '<tr><td colspan="4" class="empty">No data yet</td></tr>'}
             </tbody>
           </table>
         </div>
       </div>
 
       <div class="panel">
-          <h2>错误分类（近 ${stats.window_hours || 24}h）</h2>
+          <h2>Error breakdown (last ${stats.window_hours || 24}h)</h2>
           <table>
             <colgroup><col style="width:22%"><col style="width:10%"><col style="width:68%"></colgroup>
-            <thead><tr><th>类型</th><th class="nw">次数</th><th>含义 / 该怎么办</th></tr></thead>
+            <thead><tr><th>Type</th><th class="nw">Count</th><th>Meaning / what to do</th></tr></thead>
             <tbody>
               ${(stats.error_breakdown || []).map(e => `<tr>
                 <td class="nw"><span class="badge ${ERR_BADGE[e.kind] || 'muted'}">${escapeHtml(e.kind)}</span></td>
                 <td class="num nw">${e.count}</td>
                 <td style="font-size:12.5px">${t(ERR_DESC[e.kind] || '')}
                   <div class="pre" style="margin-top:5px;color:var(--muted)">${escapeHtml(t(e.sample || ''))}</div></td>
-              </tr>`).join('') || '<tr><td colspan="3" class="empty">窗口内没有失败</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="3" class="empty">No failures in this window</td></tr>'}
             </tbody>
           </table>
       </div>
@@ -603,21 +603,21 @@ const pages = {
   requests: async () => {
     return `
       <div class="panel page-fill">
-        <h2>请求记录
+        <h2>Requests
           <span class="controls">
             <select id="reqStatus">
-              <option value="">全部</option>
-              <option value="ok">成功</option>
-              <option value="fail">失败</option>
+              <option value="">All</option>
+              <option value="ok">Success</option>
+              <option value="fail">Failed</option>
             </select>
-            <select id="reqModel"><option value="">全部模型</option></select>
+            <select id="reqModel"><option value="">All models</option></select>
             <select id="reqSize">
-              <option value="25">每页 25</option>
-              <option value="50" selected>每页 50</option>
-              <option value="100">每页 100</option>
-              <option value="200">每页 200</option>
+              <option value="25">25 per page</option>
+              <option value="50" selected>50 per page</option>
+              <option value="100">100 per page</option>
+              <option value="200">200 per page</option>
             </select>
-            <button onclick="loadReqs()">刷新</button>
+            <button onclick="loadReqs()">Refresh</button>
           </span>
         </h2>
         <div class="table-scroll">
@@ -629,12 +629,12 @@ const pages = {
               <col style="width:64px"><col>
             </colgroup>
             <thead><tr>
-              <th class="nw">时间</th><th class="nw">模型</th><th class="nw">实际模型</th>
-              <th class="nw">出口</th><th class="nw">账号</th><th class="nw">状态</th>
-              <th class="nw">首字</th><th class="nw">总用时</th>
-              <th class="nw">输入</th><th class="nw">输出</th><th>接口</th>
+              <th class="nw">Time</th><th class="nw">Model</th><th class="nw">Actual model</th>
+              <th class="nw">Exit</th><th class="nw">Account</th><th class="nw">Status</th>
+              <th class="nw">First token</th><th class="nw">Total time</th>
+              <th class="nw">Input</th><th class="nw">Output</th><th>Endpoint</th>
             </tr></thead>
-            <tbody><tr><td colspan="11" class="empty">加载中...</td></tr></tbody>
+            <tbody><tr><td colspan="11" class="empty">Loading...</td></tr></tbody>
           </table>
         </div>
         <div class="pager" id="reqPager"></div>
@@ -726,19 +726,19 @@ const pages = {
     const data = await api('api/proxies');
     return `
       <div class="panel page-fill">
-        <h2>代理池
-          <span class="controls"><button class="btn" onclick="addProxy()">+ 添加代理</button></span>
+        <h2>Proxy Pool
+          <span class="controls"><button class="btn" onclick="addProxy()">+ Add proxy</button></span>
         </h2>
         <details class="note">
-          <summary>每个代理是一个独立 IP slot</summary>
+          <summary>Each proxy is an independent IP slot</summary>
           <div class="body">
-            每个代理享有独立的并发 / RPM / RPH 配额，<b>配越多代理，总容量线性放大</b>。
-            请求会自动找有空位的代理，都满则返回 HTTP 429。失败 5 次自动熔断，
-            「重置」可手动恢复。<br><br>
-            注意：配了至少一个代理后<b>默认不会再退回直连</b>，避免代理满了把主机 IP 也打爆；
-            要可用性优先可以在「设置」页打开「无可用代理时退回直连」。熔断的代理默认歇
-            120 分钟自动放回池子（实测被拦的出口 106-121 分钟自恢复），也可以在这里手动重置。
-            实测单个出口打 80-180 次就会被 Google 拦，所以扩容只能靠加出口。
+            Each proxy has its own concurrency / RPM / RPH quota, and <b>the more proxies you add, the more the total capacity scales linearly</b>.
+            Requests automatically find a proxy with a free slot, and when all are full return HTTP 429. After 5 failures the breaker trips automatically,
+            and "Reset" recovers it manually.<br><br>
+            Note: once at least one proxy is configured, it <b>won't fall back to a direct connection by default</b>, to avoid a full pool blowing up the host IP too;
+            if you want availability first, enable "Fall back to direct when no proxy is available" on the "Settings" page. A tripped proxy rests
+            120 minutes by default and is returned to the pool automatically (measured: a blocked exit recovers in 106-121 minutes), or you can reset it manually here.
+            Measured: a single exit gets blocked by Google after 80-180 requests, so scaling can only come from adding exits.
           </div>
         </details>
         <div class="table-scroll">
@@ -749,25 +749,25 @@ const pages = {
               <col style="width:186px">
             </colgroup>
             <thead><tr>
-              <th class="nw">ID</th><th class="nw">名称</th><th>代理 URL</th><th class="nw">状态</th>
-              <th class="nw">失败</th><th class="nw">最近错误</th><th class="nw">操作</th>
+              <th class="nw">ID</th><th class="nw">Name</th><th>Proxy URL</th><th class="nw">Status</th>
+              <th class="nw">Failures</th><th class="nw">Last error</th><th class="nw">Actions</th>
             </tr></thead>
             <tbody>${(data.items || []).map(p => `
               <tr>
                 <td class="num nw">${p.id}</td>
                 <td class="truncate" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</td>
                 <td class="pre truncate" title="${escapeHtml(p.url)}">${escapeHtml(p.url)}</td>
-                <td class="nw">${p.enabled ? '<span class="badge ok">已启用</span>' : '<span class="badge muted">已禁用</span>'}</td>
+                <td class="nw">${p.enabled ? '<span class="badge ok">Enabled</span>' : '<span class="badge muted">Disabled</span>'}</td>
                 <td class="num nw">${p.fail_count > 0 ? '<span class="badge fail">' + p.fail_count + '</span>' : p.fail_count}</td>
                 <td class="pre truncate" title="${escapeHtml(t(p.last_error || ''))}">${escapeHtml(t(p.last_error) || '—')}</td>
                 <td class="nw">
                   <span class="actions">
-                    <button class="btn muted" onclick="toggleProxy(${p.id})">${p.enabled ? '禁用' : '启用'}</button>
-                    <button class="btn muted" onclick="resetProxy(${p.id})">重置</button>
-                    <button class="btn danger" onclick="delProxy(${p.id})">删除</button>
+                    <button class="btn muted" onclick="toggleProxy(${p.id})">${p.enabled ? 'Disable' : 'Enable'}</button>
+                    <button class="btn muted" onclick="resetProxy(${p.id})">Reset</button>
+                    <button class="btn danger" onclick="delProxy(${p.id})">Delete</button>
                   </span>
                 </td>
-              </tr>`).join('') || '<tr><td colspan="7" class="empty">还没有代理。点「+ 添加代理」加一个。</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="7" class="empty">No proxies yet. Click "+ Add proxy" to add one.</td></tr>'}
             </tbody>
           </table>
         </div>
@@ -781,23 +781,23 @@ const pages = {
     const deadN = items.filter(a => a.health === 'dead').length;
     return `
       <div class="panel page-fill">
-        <h2>Cookie 池
+        <h2>Cookie Pool
           <span class="controls">
-            ${deadN > 0 ? '<span class="badge fail" style="margin-right:8px" title="' + t('这些号鉴权在失败，多半 cookie 过期了，建议用 Firefox 重新导出') + '">' + deadN + ' ' + t('疑似失效') + '</span>' : ''}
-            <span class="badge ${data.enabled > 0 ? 'ok' : 'muted'}" style="margin-right:8px">${LANG === 'en' ? (data.enabled || 0) + ' active / ' + (data.total || 0) + ' total' : (data.enabled || 0) + ' 启用 / ' + (data.total || 0) + ' 共'}</span>
-            <button class="btn" onclick="addCookieAcct()">+ 导入 Cookie</button>
+            ${deadN > 0 ? '<span class="badge fail" style="margin-right:8px" title="' + t('These accounts are failing auth, likely the cookie expired; re-export with Firefox') + '">' + deadN + ' ' + t('likely invalid') + '</span>' : ''}
+            <span class="badge ${data.enabled > 0 ? 'ok' : 'muted'}" style="margin-right:8px">${LANG === 'en' ? (data.enabled || 0) + ' active / ' + (data.total || 0) + ' total' : (data.enabled || 0) + ' active / ' + (data.total || 0) + ' total'}</span>
+            <button class="btn" onclick="addCookieAcct()">+ Import Cookie</button>
           </span>
         </h2>
         <details class="note">
-          <summary>每行一个 Google 登录态账号</summary>
+          <summary>One signed-in Google account per row</summary>
           <div class="body">
-            粘贴 gemini.google.com 下的<b>完整 cookie 串</b>（至少含 SID / HSID / SSID /
-            APISID / SAPISID / __Secure-1PSID / __Secure-1PSIDTS）。请求时按<b>最久未用优先</b>自动轮转挑一个
-            启用的账号，媒体生成有每账号 10/天 的配额，配越多号总容量越大。<br><br>
-            凭证保存后<b>不再回传浏览器</b>，列表只显示脱敏摘要（cookie 数 / 关键项 /
-            SAPISID 末 4 位 / 失败次数）。缺 <code>__Secure-1PSIDTS</code> 的号会标黄，
-            首次保活会尝试向 Google 补发；若反复失败请用 <b>Firefox</b> 重新导出
-            （Chrome 新版本的设备绑定会话续不了）。
+            Paste the <b>full cookie string</b> from gemini.google.com (at least SID / HSID / SSID /
+            APISID / SAPISID / __Secure-1PSID / __Secure-1PSIDTS). On each request it auto-rotates <b>least-recently-used first</b> and picks an
+            enabled account; media generation has a per-account quota of 10/day, and the more accounts you add the larger the total capacity.<br><br>
+            After credentials are saved they are <b>never sent back to the browser</b>; the list shows redacted summaries only (cookie count / key items /
+            last 4 of SAPISID / failure count). An account missing <code>__Secure-1PSIDTS</code> is flagged yellow,
+            and the first keepalive tries to have Google reissue it; if it fails repeatedly, re-export with <b>Firefox</b>
+            (Chrome's newer device-bound sessions can't be renewed).
           </div>
         </details>
         <div class="table-scroll">
@@ -808,24 +808,24 @@ const pages = {
               <col style="width:150px"><col><col style="width:150px">
             </colgroup>
             <thead><tr>
-              <th class="nw">ID</th><th class="nw">标签</th><th class="nw">状态</th>
-              <th class="nw">关键 Cookie</th><th class="nw">SAPISID</th><th class="nw">失败</th>
-              <th class="nw">最近成功</th><th>最近错误</th><th class="nw">操作</th>
+              <th class="nw">ID</th><th class="nw">Label</th><th class="nw">Status</th>
+              <th class="nw">Key Cookies</th><th class="nw">SAPISID</th><th class="nw">Failures</th>
+              <th class="nw">Last success</th><th>Last error</th><th class="nw">Actions</th>
             </tr></thead>
             <tbody>${items.map(a => `
               <tr class="${a.health === 'dead' ? 'row-dead' : ''}">
                 <td class="num nw">${a.id}</td>
-                <td class="truncate" title="${escapeHtml(a.label || '')}">${a.label ? escapeHtml(a.label) : '<span class="badge muted">未命名</span>'}${a.authuser > 0 ? ` <span class="badge muted" title="${LANG === 'en' ? 'Account index: requests go to /u/' + a.authuser + '/' : '账号序号：请求走 /u/' + a.authuser + '/'}">/u/${a.authuser}</span>` : ''}</td>
+                <td class="truncate" title="${escapeHtml(a.label || '')}">${a.label ? escapeHtml(a.label) : '<span class="badge muted">Unnamed</span>'}${a.authuser > 0 ? ` <span class="badge muted" title="${LANG === 'en' ? 'Account index: requests go to /u/' + a.authuser + '/' : 'Account index: requests go to /u/' + a.authuser + '/'}">/u/${a.authuser}</span>` : ''}</td>
                 <td class="nw">${
-                  a.health === 'dead' ? '<span class="badge fail" title="鉴权在失败，多半 cookie 过期了，建议用 Firefox 重新导出">疑似失效</span>'
-                  : a.health === 'disabled' ? '<span class="badge muted">禁用</span>'
-                  : a.health === 'unknown' ? '<span class="badge warn" title="还没成功用过，点「检测」确认">待检测</span>'
-                  : '<span class="badge ok">正常</span>'
+                  a.health === 'dead' ? '<span class="badge fail" title="Failing auth, likely the cookie expired; re-export with Firefox">Likely invalid</span>'
+                  : a.health === 'disabled' ? '<span class="badge muted">Disabled</span>'
+                  : a.health === 'unknown' ? '<span class="badge warn" title="Not successfully used yet, click Check to confirm">Pending check</span>'
+                  : '<span class="badge ok">OK</span>'
                 }</td>
-                <td class="nw" title="${LANG === 'en' ? 'Total ' + a.cookie_count + ' cookies, key items: ' + (a.key_cookies||[]).join(' / ') : '共 ' + a.cookie_count + ' 个 cookie，关键项：' + (a.key_cookies||[]).join(' / ')}">
-                  <span class="badge ${a.has_1psidts && a.has_osid ? 'ok' : 'warn'}">${(a.key_cookies||[]).length}/10 项</span>
-                  ${a.has_1psidts ? '' : '<span class="badge warn" title="缺 __Secure-1PSIDTS，首次保活会尝试补发；失败请用 Firefox 重新导出">缺 TS</span>'}
-                  ${a.has_osid ? '' : '<span class="badge warn" title="缺 OSID：gemini.google.com 现在要求这一项，缺了会被跳去登录页。请在 gemini.google.com 页面重新导出">缺 OSID</span>'}
+                <td class="nw" title="${LANG === 'en' ? 'Total ' + a.cookie_count + ' cookies, key items: ' + (a.key_cookies||[]).join(' / ') : 'Total ' + a.cookie_count + ' cookies, key items: ' + (a.key_cookies||[]).join(' / ')}">
+                  <span class="badge ${a.has_1psidts && a.has_osid ? 'ok' : 'warn'}">${(a.key_cookies||[]).length}/10 items</span>
+                  ${a.has_1psidts ? '' : '<span class="badge warn" title="Missing __Secure-1PSIDTS; the first keepalive tries to reissue it, re-export with Firefox if it fails">Missing TS</span>'}
+                  ${a.has_osid ? '' : '<span class="badge warn" title="Missing OSID: gemini.google.com now requires it; without it requests are redirected to the sign-in page. Re-export the cookie on a gemini.google.com page">Missing OSID</span>'}
                 </td>
                 <td class="pre nw">${a.sapisid_tail ? '…' + escapeHtml(a.sapisid_tail) : '—'}</td>
                 <td class="num nw">${a.fail_count > 0 ? '<span class="badge fail">' + a.fail_count + '</span>' : 0}</td>
@@ -833,14 +833,14 @@ const pages = {
                 <td class="pre truncate" title="${escapeHtml(t(a.last_error || ''))}">${escapeHtml(t(a.last_error) || '—')}</td>
                 <td class="nw">
                   <span class="actions">
-                    <button class="btn muted" onclick="checkCookieAcct(${a.id}, this)">检测</button>
-                    <button class="btn muted" onclick="rotateCookieAcct(${a.id}, this)">保活</button>
-                    <button class="btn muted" onclick="toggleCookieAcct(${a.id})">${a.status === 'enabled' ? '禁用' : '启用'}</button>
-                    <button class="btn muted" onclick="editCookieAcct(${a.id}, ${JSON.stringify(a.label || '').replace(/"/g, '&quot;')}, ${JSON.stringify(a.note || '').replace(/"/g, '&quot;')}, ${a.authuser || 0}, ${a.proxy_id || 0})">编辑</button>
-                    <button class="btn danger" onclick="delCookieAcct(${a.id})">删除</button>
+                    <button class="btn muted" onclick="checkCookieAcct(${a.id}, this)">Check</button>
+                    <button class="btn muted" onclick="rotateCookieAcct(${a.id}, this)">Keepalive</button>
+                    <button class="btn muted" onclick="toggleCookieAcct(${a.id})">${a.status === 'enabled' ? 'Disable' : 'Enable'}</button>
+                    <button class="btn muted" onclick="editCookieAcct(${a.id}, ${JSON.stringify(a.label || '').replace(/"/g, '&quot;')}, ${JSON.stringify(a.note || '').replace(/"/g, '&quot;')}, ${a.authuser || 0}, ${a.proxy_id || 0})">Edit</button>
+                    <button class="btn danger" onclick="delCookieAcct(${a.id})">Delete</button>
                   </span>
                 </td>
-              </tr>`).join('') || '<tr><td colspan="9" class="empty">Cookie 池是空的。点「+ 导入 Cookie」加一个登录态账号。</td></tr>'}
+              </tr>`).join('') || '<tr><td colspan="9" class="empty">The cookie pool is empty. Click "+ Import Cookie" to add a signed-in account.</td></tr>'}
             </tbody>
           </table>
         </div>
@@ -853,15 +853,15 @@ const pages = {
     return `
       <div class="grid-main">
         <div class="panel">
-          <h2>运行时配置</h2>
+          <h2>Runtime config</h2>
           <p class="lede">
-            改完点保存<b>立刻生效</b>，不用重启。存在数据库里，优先级高于
-            <code>config.json</code> 和命令行参数。
+            Changes take effect <b>immediately</b> on save, no restart needed. Stored in the database, taking precedence over
+            <code>config.json</code> and command-line flags.
           </p>
           <div id="rtCfgForm"></div>
           <div class="cfg-actions">
-            <button class="btn" onclick="saveRtCfg()">保存并生效</button>
-            <button class="btn muted" onclick="loadRtCfg()">放弃修改</button>
+            <button class="btn" onclick="saveRtCfg()">Save and apply</button>
+            <button class="btn muted" onclick="loadRtCfg()">Discard changes</button>
             <span id="rtCfgMsg" style="font-size:12.5px;"></span>
           </div>
         </div>
@@ -871,28 +871,28 @@ const pages = {
             <h2>API Key</h2>
             <p class="lede">
               ${k.locked
-                ? '已被 <code>--api-key</code> / <code>API_KEY</code> 锁定，改部署配置才能换。'
-                : '给 <code>/v1/*</code> 接口鉴权，可随时轮换。'}
+                ? 'Locked by <code>--api-key</code> / <code>API_KEY</code>; change the deployment config to replace it.'
+                : 'Authenticates the <code>/v1/*</code> endpoints, rotatable at any time.'}
             </p>
             <div class="row" style="margin-bottom:10px;">
               <input id="apiKeyView" type="password" value="${escapeHtml(k.key)}"
                      style="flex:1; min-width:0; font-family:ui-monospace,monospace;" readonly />
-              <button class="btn muted" onclick="toggleKeyVis()">显示</button>
-              <button class="btn muted" onclick="copyKey()">复制</button>
+              <button class="btn muted" onclick="toggleKeyVis()">Show</button>
+              <button class="btn muted" onclick="copyKey()">Copy</button>
             </div>
             ${k.locked ? '' : `
               <div class="row" style="margin-bottom:10px;">
-                <button class="btn muted" onclick="rotateKey()">生成随机 Key</button>
-                <button class="btn muted" onclick="customKey()">自定义</button>
+                <button class="btn muted" onclick="rotateKey()">Generate random key</button>
+                <button class="btn muted" onclick="customKey()">Custom</button>
               </div>`}
             <details class="note">
-              <summary>调用示例</summary>
+              <summary>Example call</summary>
               <div class="body">
                 <pre class="pre" style="margin:0; font-size:11.5px;">curl http://your-host/v1/chat/completions \
   -H "Authorization: Bearer YOUR_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"gemini-3.6-flash",
-       "messages":[{"role":"user","content":"你好"}]}'</pre>
+       "messages":[{"role":"user","content":"Hello"}]}'</pre>
               </div>
             </details>
           </div>
@@ -915,16 +915,16 @@ const pages = {
           </div>
 
           <div class="card">
-            <h2>部署配置</h2>
+            <h2>Deployment config</h2>
             <p class="lede">
-              改这些本来就要重启进程，所以放在 <code>docker-compose.yml</code> 里管，
-              不做成网页表单——凭证也不该经过浏览器。
+              Changing these requires restarting the process anyway, so they're managed in <code>docker-compose.yml</code>,
+              not a web form — and credentials shouldn't pass through the browser.
             </p>
             <table id="deployTable" class="kv">
               <tbody></tbody>
             </table>
             <p class="lede" style="margin:14px 0 0;">
-              gemini-web2api-go · 单二进制 · SQLite · Chrome 146 指纹 · tiktoken cl100k_base 计费
+              gemini-web2api-go · single binary · SQLite · Chrome 146 fingerprint · tiktoken cl100k_base billing
             </p>
           </div>
         </div>
@@ -937,49 +937,49 @@ const pages = {
     return `
       <div class="grid-main">
         <div class="panel">
-          <h2>版本与更新 <button class="btn muted" onclick="checkUpdate(true)">检查更新</button></h2>
+          <h2>Version &amp; updates <button class="btn muted" onclick="checkUpdate(true)">Check for updates</button></h2>
           <table class="kv">
             <tbody>
-              <tr><td>当前版本</td><td><b>${CURRENT_VERSION ? 'v' + escapeHtml(CURRENT_VERSION) : '—'}</b></td></tr>
-              <tr><td>最新版本</td><td id="updLatest">—</td></tr>
-              <tr><td>上次检查</td><td id="updChecked">—</td></tr>
+              <tr><td>Current version</td><td><b>${CURRENT_VERSION ? 'v' + escapeHtml(CURRENT_VERSION) : '—'}</b></td></tr>
+              <tr><td>Latest version</td><td id="updLatest">—</td></tr>
+              <tr><td>Last checked</td><td id="updChecked">—</td></tr>
             </tbody>
           </table>
           <label class="row" style="margin-top:12px; font-size:12.5px; cursor:pointer;">
             <input type="checkbox" class="switch" id="updAuto" ${updAutoEnabled() ? 'checked' : ''}
                    onchange="setUpdAuto(this.checked)" />
-            <span>打开面板时自动检查更新</span>
+            <span>Check for updates automatically when opening the panel</span>
           </label>
-          <p class="lede" style="margin:8px 0 0;">由浏览器直接查询 GitHub，服务端不发任何请求；结果缓存 6 小时。</p>
+          <p class="lede" style="margin:8px 0 0;">The browser queries GitHub directly, the server sends no requests; results are cached for 6 hours.</p>
           <div id="updBox"></div>
         </div>
 
         <div class="stack">
           <div class="card">
-            <h2>项目</h2>
-            <p class="lede">把 gemini.google.com 网页端反代成 OpenAI / Gemini 兼容 API。开源，MIT 许可。</p>
+            <h2>Project</h2>
+            <p class="lede">Reverse-proxies the gemini.google.com web app into an OpenAI / Gemini-compatible API. Open source, MIT licensed.</p>
             <table class="kv" style="margin-bottom:14px;">
               <tbody>
-                <tr><td>作者</td><td><a class="link" href="https://github.com/zexadev" target="_blank" rel="noopener">Zexa</a> <span class="muted">@zexadev</span></td></tr>
+                <tr><td>Author</td><td><a class="link" href="https://github.com/zexadev" target="_blank" rel="noopener">Zexa</a> <span class="muted">@zexadev</span></td></tr>
               </tbody>
             </table>
             <div class="about-links">
-              <!-- GitHub 没有能直接点上 Star 的链接（/stargazers 是谁点过的列表），只能送到仓库首页 -->
+              <!-- GitHub has no link that stars a repo directly (/stargazers is the list of who starred), so it can only point to the repo home page -->
               <a class="btn" href="${REPO_URL}" target="_blank" rel="noopener">
-                <svg viewBox="0 0 24 24">${ICONS.star}</svg><span>去 GitHub 点 Star</span></a>
+                <svg viewBox="0 0 24 24">${ICONS.star}</svg><span>Star it on GitHub</span></a>
             </div>
-            <p class="lede" style="margin:0;">觉得好用就去 GitHub 仓库首页，点右上角的 Star。GitHub 的 topic 页按 Star 排序，这是别人找到这个项目的主要入口。</p>
+            <p class="lede" style="margin:0;">If you find it useful, go to the GitHub repo home page and click Star in the top right. GitHub's topic pages rank by stars, which is the main way others find this project.</p>
           </div>
 
           <div class="card">
-            <h2>链接</h2>
+            <h2>Links</h2>
             <table class="kv">
               <tbody>
-                <tr><td>仓库</td><td><a class="link" href="${REPO_URL}" target="_blank" rel="noopener">github.com/${REPO}</a></td></tr>
-                <tr><td>更新日志</td><td><a class="link" href="${REPO_URL}/blob/main/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG.md</a></td></tr>
-                <tr><td>发布页</td><td><a class="link" href="${REPO_URL}/releases" target="_blank" rel="noopener">Releases</a></td></tr>
-                <tr><td>提交问题</td><td><a class="link" href="${REPO_URL}/issues" target="_blank" rel="noopener">Issues</a></td></tr>
-                <tr><td>许可证</td><td><a class="link" href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a></td></tr>
+                <tr><td>Repository</td><td><a class="link" href="${REPO_URL}" target="_blank" rel="noopener">github.com/${REPO}</a></td></tr>
+                <tr><td>Changelog</td><td><a class="link" href="${REPO_URL}/blob/main/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG.md</a></td></tr>
+                <tr><td>Releases</td><td><a class="link" href="${REPO_URL}/releases" target="_blank" rel="noopener">Releases</a></td></tr>
+                <tr><td>Report issues</td><td><a class="link" href="${REPO_URL}/issues" target="_blank" rel="noopener">Issues</a></td></tr>
+                <tr><td>License</td><td><a class="link" href="${REPO_URL}/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a></td></tr>
               </tbody>
             </table>
           </div>
@@ -1008,11 +1008,11 @@ async function loadChart(range = '24h') {
     data: {
       labels,
       datasets: [
-        { label: LANG === 'en' ? 'Requests' : '请求数', data: reqs, yAxisID: 'y',
+        { label: LANG === 'en' ? 'Requests' : 'Requests', data: reqs, yAxisID: 'y',
           borderColor: '#0B57D0', backgroundColor: areaBlue, fill: true,
           tension: .35, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4,
           pointBackgroundColor: '#0B57D0' },
-        { label: LANG === 'en' ? 'P50 Latency' : 'P50 延迟', data: p50, yAxisID: 'y1',
+        { label: LANG === 'en' ? 'P50 Latency' : 'P50 Latency', data: p50, yAxisID: 'y1',
           borderColor: '#9B72CB', backgroundColor: 'transparent',
           tension: .35, borderWidth: 2, borderDash: [5, 4],
           pointRadius: 0, pointHoverRadius: 4, pointBackgroundColor: '#9B72CB' },
@@ -1052,7 +1052,7 @@ async function loadChart(range = '24h') {
 }
 
 let reqOffset = 0;
-// 每页条数由「每页 N」下拉决定；页面还没渲染时退回 50
+// The page size is set by the "N per page" dropdown; falls back to 50 before the page is rendered
 function reqPageSize() {
   const el = document.getElementById('reqSize');
   return el ? parseInt(el.value, 10) : 50;
@@ -1071,10 +1071,10 @@ async function loadReqs() {
       <td class="nw muted">${fmt.ts(r.ts)}</td>
       <td class="truncate" title="${escapeHtml(r.model)}">${escapeHtml(r.model)}</td>
       <td class="nw">${upstreamCell(r)}</td>
-      <td class="nw truncate">${r.proxy_name ? escapeHtml(t(r.proxy_name)) : '<span class="badge muted">' + t('直连') + '</span>'}</td>
+      <td class="nw truncate">${r.proxy_name ? escapeHtml(t(r.proxy_name)) : '<span class="badge muted">' + t('Direct') + '</span>'}</td>
       <td class="nw truncate" title="${escapeHtml(r.account_label || '')}">${
         r.account_id ? escapeHtml(r.account_label || ('#' + r.account_id))
-                     : '<span class="badge muted">' + t('匿名') + '</span>'}</td>
+                     : '<span class="badge muted">' + t('Anonymous') + '</span>'}</td>
       <td class="nw">${r.status === 200 ? '<span class="badge ok">200</span>' : '<span class="badge fail">' + r.status + '</span>'}</td>
       <td class="num nw">${fmt.ms(r.ttfb_ms)}</td>
       <td class="num nw">${fmt.ms(r.total_ms)}</td>
@@ -1082,9 +1082,9 @@ async function loadReqs() {
       <td class="num nw">${fmt.num(r.output_tokens)}</td>
       <td><span class="pre">${escapeHtml(r.endpoint)}${r.stream ? ' <span class="badge muted">stream</span>' : ''}</span>
         ${r.error ? '<div class="pre clamp2" style="color:var(--fail);margin-top:4px" title="'
-          + escapeHtml(t(r.error)) + '"><b>' + t('错误：') + '</b>' + escapeHtml(t(r.error)) + '</div>' : ''}
+          + escapeHtml(t(r.error)) + '"><b>' + t('Error: ') + '</b>' + escapeHtml(t(r.error)) + '</div>' : ''}
       </td>
-    </tr>`).join('') || '<tr><td colspan="11" class="empty">还没有请求记录</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="11" class="empty">No request records yet</td></tr>';
   const size = reqPageSize();
   const total = data.total || 0;
   const page = Math.floor(reqOffset / size) + 1;
@@ -1092,17 +1092,17 @@ async function loadReqs() {
   const from = total ? reqOffset + 1 : 0;
   const to = Math.min(reqOffset + size, total);
   document.getElementById('reqPager').innerHTML = `
-    <span class="muted">${from}-${to} / ${LANG === 'en' ? 'total ' + total + ' items' : '共 ' + total + ' 条'}</span>
+    <span class="muted">${from}-${to} / ${LANG === 'en' ? 'total ' + total + ' items' : 'total ' + total + ' items'}</span>
     <span class="pager-btns">
       <button class="btn muted" ${reqOffset === 0 ? 'disabled' : ''}
-        onclick="reqOffset=0;loadReqs()">${t('最前')}</button>
+        onclick="reqOffset=0;loadReqs()">${t('First')}</button>
       <button class="btn muted" ${reqOffset === 0 ? 'disabled' : ''}
-        onclick="reqOffset=Math.max(0,reqOffset-${size});loadReqs()">${t('上一页')}</button>
-      <span class="muted" style="min-width:80px;text-align:center">${LANG === 'en' ? 'Page ' + page + ' / ' + pages : '第 ' + page + ' / ' + pages + ' 页'}</span>
+        onclick="reqOffset=Math.max(0,reqOffset-${size});loadReqs()">${t('Prev')}</button>
+      <span class="muted" style="min-width:80px;text-align:center">${LANG === 'en' ? 'Page ' + page + ' / ' + pages : 'Page ' + page + ' / ' + pages}</span>
       <button class="btn muted" ${to >= total ? 'disabled' : ''}
-        onclick="reqOffset+=${size};loadReqs()">${t('下一页')}</button>
+        onclick="reqOffset+=${size};loadReqs()">${t('Next')}</button>
       <button class="btn muted" ${to >= total ? 'disabled' : ''}
-        onclick="reqOffset=${(pages-1)*size};loadReqs()">${t('最后')}</button>
+        onclick="reqOffset=${(pages-1)*size};loadReqs()">${t('Last')}</button>
     </span>
   `;
   if (LANG === 'en') {
@@ -1122,99 +1122,103 @@ async function loadReqs() {
   }
 }
 
-// ── 运行时配置 ───────────────────────────────────────────────────────────────
-// 字段定义跟后端 RuntimeConfig 一一对应；范围与后端 validateRuntimeConfig 一致，
-// 前端只做提示，真正的校验在后端（浏览器里的限制随便绕）。
-// 必须一一对应：saveRtCfg 只按这里的字段拼 PUT body，后端整体反序列化，漏在这里
-// 列出的 RuntimeConfig 字段每次保存都会被解成零值冲掉（multi_turn 栽过，见 #27）。
-// 按语义分组，组内自适应多列。分组的依据是"改这一项时在想什么"：
-// 调产能 / 调容错 / 调怎么发请求 / 调留多少数据，而不是按字段类型堆在一起。
+// ── Runtime config ───────────────────────────────────────────────────────────────
+// The field definitions correspond one-to-one with the backend RuntimeConfig; ranges match the backend validateRuntimeConfig,
+// the frontend only hints, and the real validation is on the backend (browser-side limits are trivial to bypass).
+// They must correspond one-to-one: saveRtCfg builds the PUT body only from the fields here, the backend deserializes the whole object, and
+// any RuntimeConfig field omitted here gets parsed to its zero value and wiped on every save (multi_turn was bitten by this, see #27).
+// Grouped by semantics, auto multi-column within a group. The grouping is based on "what you're thinking about when changing this item":
+// tuning capacity / tuning fault-tolerance / tuning how requests are sent / tuning how much data to keep, rather than piling them up by field type.
 const RT_GROUPS = [
   {
-    title: '流量控制 · 每个 IP slot 独立计数',
+    title: 'Traffic control · each IP slot counted independently',
     fields: [
-      { k: 'per_ip_concurrent', label: '并发', type: 'int', min: 0, max: 1000,
-        hint: '同一时刻最多几个请求在飞，0=不限' },
+      { k: 'per_ip_concurrent', label: 'Concurrency', type: 'int', min: 0, max: 1000,
+        hint: 'Max requests in flight at once, 0=unlimited' },
       { k: 'per_ip_rpm', label: 'RPM', type: 'int', min: 0, max: 10000,
-        hint: '滚动 60 秒窗口上限，0=不限' },
+        hint: 'Rolling 60-second window cap, 0=unlimited' },
       { k: 'per_ip_rph', label: 'RPH', type: 'int', min: 0, max: 100000,
-        hint: '滚动 1 小时上限，0=不限。实测单出口 80-180 次被拦，默认取下沿 80。按低速率跑可以调高很多——10 次/分钟连打 800 次没被拦过' },
+        hint: 'Rolling 1-hour cap, 0=unlimited. Measured: a single exit is blocked at 80-180, default takes the lower bound 80. A low rate can raise it a lot — 800 requests in a row at 10/minute were never blocked' },
     ],
   },
   {
-    title: '重试与超时',
+    title: 'Retries and timeouts',
     fields: [
-      { k: 'retry_attempts', label: '重试次数', type: 'int', min: 1, max: 10,
-        hint: '含首次；流式已吐字后不再重试' },
-      { k: 'retry_delay_sec', label: '重试间隔（秒）', type: 'int', min: 0, max: 60 },
-      { k: 'request_timeout_sec', label: '上游超时（秒）', type: 'int', min: 5, max: 1200 },
-      { k: 'retry_on_timeout', label: '超时后重试', type: 'bool',
-        hint: '开：上游等满「上游超时」还没回完时，按重试次数再发（默认）。关：超时直接报错——等满一次都没回完，重发多半还是超时，一个请求最坏要等「超时 × 重试次数」，超长输入或慢模型（如 Argon）下能拖十几分钟。其他失败（空响应、出错话术等）照常重试' },
-      { k: 'stream_keepalive_sec', label: '流式保活（秒）', type: 'int', min: 0, max: 300,
-        hint: '流式请求连续这么多秒没往客户端写东西，就发一次保活，防止前面的 nginx / Cloudflare / newapi 等中间层因连接空闲回 504。建议 15。代价：保活要先开流（HTTP 200），之后再失败只能在流里报错、拿不到 502/429 状态码，依赖状态码换渠道的客户端会受影响；秒级就失败的请求不受影响。非流式请求无效。0=关（默认）' },
-      { k: 'stream_idle_timeout_sec', label: '空闲超时（秒）', type: 'int', min: 0, max: 600,
-        hint: '上游开流后连续这么多秒一个 chunk 都不来，就掐断当瞬时错误重试。「上游超时」是整条请求的总时限，管不到"首字节秒级就到、之后两三分钟一个字不来"这种挂法——这个专补那个缺口，让卡住的请求几十秒就换一次而不是干等到总超时。掐断会无条件重试（不受「超时后重试」开关影响）。建议 60。设得太小会误伤慢模型（如 Argon 首字节本身就慢）。0=关（默认）' },
+      { k: 'retry_attempts', label: 'Retry attempts', type: 'int', min: 1, max: 10,
+        hint: 'Includes the first attempt; no retry once streaming has emitted tokens' },
+      { k: 'retry_delay_sec', label: 'Retry delay (seconds)', type: 'int', min: 0, max: 60 },
+      { k: 'request_timeout_sec', label: 'Upstream timeout (seconds)', type: 'int', min: 5, max: 1200 },
+      { k: 'retry_on_timeout', label: 'Retry after timeout', type: 'bool',
+        hint: 'On: when the "upstream timeout" elapses without the response finishing, resend up to the retry count (default). Off: a timeout errors immediately — once a full wait finishes nothing, a resend usually times out again, so one request waits at worst "timeout × retry attempts", which drags out to tens of minutes with very long input or a slow model (such as Argon). Other failures (empty response, error phrases, etc.) are retried as usual' },
+      { k: 'stream_keepalive_sec', label: 'Stream keepalive (seconds)', type: 'int', min: 0, max: 300,
+        hint: 'When a streaming request writes nothing to the client for this many consecutive seconds, send a keepalive to stop an intermediate layer in front (nginx / Cloudflare / newapi) from answering 504 on an idle connection. 15 recommended. Cost: a keepalive has to open the stream first (HTTP 200), so a later failure can only be reported inside the stream with no 502/429 status code, which affects clients that switch channels on status codes; requests that fail within seconds are unaffected. Does nothing for non-streaming requests. 0=off (default)' },
+      { k: 'stream_idle_timeout_sec', label: 'Idle timeout (seconds)', type: 'int', min: 0, max: 600,
+        hint: 'Once the upstream stream is open, if no chunk arrives for this many consecutive seconds, cut it and retry as a transient error. The "upstream timeout" is a total limit for the whole request and can\'t catch the case where the first byte arrives within seconds and then nothing comes for two or three minutes; this fills that gap, so a stuck request is switched within tens of seconds instead of waiting for the total timeout. A cut is always retried (regardless of the "Retry after timeout" toggle). 60 recommended. Too small hurts slow models (e.g. Argon, whose first byte is slow by itself). 0=off (default)' },
     ],
   },
   {
-    title: '请求行为',
+    title: 'Request behavior',
     fields: [
-      { k: 'default_model', label: '默认模型', type: 'select',
-        hint: '客户端没传 model 时用哪个' },
-      { k: 'max_prompt_bytes', label: 'Prompt 字节上限', type: 'int', min: 0, max: 10000000,
-        hint: '超了直接返回 400 context_length_exceeded。上游的墙实测在约 13 万 UTF-8 字节，按字节算跟语言无关（同字节数下中英文表现一致，而 token 数差 1.9 倍）。不拦的话上游从尾部静默截断，被吃掉的正是刚问的那句。0=不限' },
-      { k: 'impersonate', label: 'TLS 指纹', type: 'text',
+      { k: 'default_model', label: 'Default model', type: 'select',
+        hint: 'Which model to use when the client sends no model' },
+      { k: 'max_prompt_bytes', label: 'Prompt byte cap', type: 'int', min: 0, max: 10000000,
+        hint: 'Over the cap, returns 400 context_length_exceeded directly. The upstream wall is measured at about 130,000 UTF-8 bytes; counted by bytes it is language-independent (Chinese and English behave identically at equal byte counts, while token counts differ by 1.9x). Without this cap the upstream silently truncates from the tail, and what gets eaten is exactly the message just asked. 0=unlimited' },
+      { k: 'impersonate', label: 'TLS fingerprint', type: 'text',
         hint: 'chrome_146 / chrome_144 / firefox_147 / safari_16_0 …' },
-      { k: 'firefox_fingerprint', label: 'Firefox 指纹（实验）', type: 'bool',
-        hint: '开：请求伪装成 Firefox/Zen——直连时 TLS 握手走 Firefox 指纹、UA 换成 Firefox、去掉 Chrome 专有的 Sec-CH-UA；关：用上面「TLS 指纹」的设置（默认 Chrome）。cookie 从 Firefox 导出时建议配套打开。注意：走代理时 TLS 这层是 Go 标准库的、改不成 Firefox（隧道限制），只有 header 变成 Firefox，仅直连才是完整 Firefox 指纹。实验功能，默认关' },
-      { k: 'gemini_bl', label: 'Gemini bl 版本', type: 'text',
-        hint: '上游前端版本号。请求大面积失败时先看这里是不是过期了' },
-      { k: 'gemini_bl_auto', label: '自动跟随 bl 版本', type: 'bool',
-        hint: '每 6 小时从 /app 页面抓一次最新版本号，抓到就用抓到的。抓不到或格式不对就继续用上面钉的值' },
-      { k: 'web_channel', label: '新协议（processSession）', type: 'bool',
-        hint: '对话改走网页新版用的 processSession（WebChannel）接口，而不是老的 StreamGenerate。后端是同一个，只换传输方式；老接口目前仍正常，老接口出问题时再打开。多轮续接仍走老接口；扩展思考在新协议上暂时不生效（回报普通档）。默认关' },
+      { k: 'firefox_fingerprint', label: 'Firefox fingerprint (experimental)', type: 'bool',
+        hint: 'On: requests pose as Firefox/Zen — on a direct connection the TLS handshake uses a Firefox fingerprint, the UA becomes Firefox, and the Chrome-specific Sec-CH-UA is dropped; off: use the "TLS fingerprint" setting above (default Chrome). Recommended together with cookies exported from Firefox. Note: through a proxy the TLS layer is the Go standard library\'s and can\'t be changed to Firefox (tunnel limitation), only the headers become Firefox; only a direct connection is a full Firefox fingerprint. Experimental, off by default' },
+      { k: 'gemini_bl', label: 'Gemini bl version', type: 'text',
+        hint: 'The upstream frontend version number. When requests fail en masse, check here first whether it has expired' },
+      { k: 'gemini_bl_auto', label: 'Auto-follow bl version', type: 'bool',
+        hint: 'Fetches the latest version number from the /app page every 6 hours and uses it if fetched. If it can\'t be fetched or the format is wrong, keeps using the value pinned above' },
+      { k: 'web_channel', label: 'New protocol (processSession)', type: 'bool',
+        hint: 'Chats go through the processSession (WebChannel) interface the current web app uses instead of the legacy StreamGenerate. The backend is the same, only the transport changes; the legacy interface still works, turn this on if it breaks. Multi-turn continuation still uses the legacy interface; extended thinking does not take effect on the new protocol for now (reports the normal tier). Off by default' },
     ],
   },
   {
-    title: '会话与账号',
+    title: 'Sessions &amp; accounts',
     fields: [
-      { k: 'auto_delete_conversation', label: '自动删网页会话', type: 'bool',
-        hint: '出完结果自动删掉 gemini.google.com 上留下的这条会话，免得登录号里堆一堆。只登录态生效，异步 best-effort，删失败不影响响应' },
-      { k: 'temporary_chat', label: '临时对话', type: 'bool',
-        hint: '走网页端原生「临时对话」（inner[45]=1）：会话压根不进账号的会话列表、不用于训练，比「自动删网页会话」更干净，还省掉那次删除请求。只登录态有意义；开了「服务端多轮续接」时不生效（临时对话不留列表，多轮要靠服务端留会话）' },
-      { k: 'multi_turn', label: '服务端多轮续接', type: 'bool',
-        hint: '按完整历史匹配会话，命中后复用原账号，只发送全部新增消息。支持 function calling 和多条工具结果；图片输入、媒体模型不生效。保持历史、模型和工具配置稳定。会话状态保存在内存，空闲 90 分钟或重启后重建。续接命中不代表 Google 模型缓存命中。默认关' },
-      { k: 'image_upscale', label: '生图下载原图/放大', type: 'bool',
-        hint: '出图后照网页「下载」按钮那样取图：Ultra 号的图会放大到宽高各 2 倍（1376×768 → 2752×1536），普通号拿到未重新压缩的原始文件（尺寸不变、画质更好）。每张图多一次请求，返回体积大几倍。只登录态生效，取不到就退回原来那张，不会重新生成。默认关' },
-      { k: 'anon_first', label: '匿名优先', type: 'bool',
-        hint: '这次请求不需要登录态能力时（纯文本、非思考、无工具、不带图）走匿名、不占用 cookie 账号，省账号额度；用到 4 Hydrogen / 4 Carbon / 扩展思考 / 生图 / 传文件这些才挑号。关掉则只要池里有号就一律用号（默认关）' },
+      { k: 'auto_delete_conversation', label: 'Auto-delete web session', type: 'bool',
+        hint: 'After a response completes, delete the conversation that was created on gemini.google.com so it does not accumulate in the account history. Logged-in only; async best-effort — a deletion failure does not affect the response.' },
+      { k: 'temporary_chat', label: 'Temporary chat (default on)', type: 'bool',
+        hint: 'Use the native Gemini temporary-chat mode (inner[45]=1): the conversation never appears in the account history and is not used for training. Cleaner than auto-delete and saves the extra delete request. Logged-in only. Has no effect while server-side multi-turn is on (temporary chats leave no history, and multi-turn needs the server to keep the session).' },
+      { k: 'multi_turn', label: 'Server-side multi-turn', type: 'bool',
+        hint: 'Matches the conversation by its full history; on a hit it reuses the original account and sends only the new messages. Supports function calling and multiple tool results; does not apply to image input or media models. Keep history, model and tool config stable. Session state lives in memory and is rebuilt after 90 minutes idle or a restart. A continuation hit does not mean a Google model-cache hit. Default off' },
+      { k: 'image_upscale', label: 'Download original / upscaled image', type: 'bool',
+        hint: 'After image generation, fetch the image the same way the web UI "Download" button does: Ultra accounts get a 2× upscale (e.g. 1376×768 → 2752×1536), standard accounts get the uncompressed original. One extra request per image; response body is several times larger. Logged-in only; falls back to the original if the fetch fails. Default off.' },
+      { k: 'anon_first', label: 'Anonymous-first (default on)', type: 'bool',
+        hint: 'For requests that do not need a logged-in account (plain text, non-thinking, no tools, no images) use the anonymous path and save cookie quota. Logged-in accounts are only selected when the request needs them: Hydrogen/Carbon models, extended thinking, image generation, or file upload. When off, an account is always used if one is available.' },
     ],
   },
   {
-    title: '代理与 cookie 的降级行为',
+    title: 'Proxy &amp; cookie fallback behaviour',
     fields: [
-      { k: 'proxy_cooldown_min', label: '熔断冷却（分钟）', type: 'int', min: 0, max: 10080,
-        hint: '代理连续失败 5 次后歇多久再放回池子。实测被拦的出口 106-121 分钟自恢复，默认 120；0=不恢复，要去代理池页面手动重置' },
-      { k: 'fallback_direct', label: '无可用代理时退回直连', type: 'bool',
-        hint: '关：直接返回 429，本机 IP 不会暴露给上游（默认）。开：可用性优先，但上游会看到本机真实出口' },
-      { k: 'strict_proxy_binding', label: '账号严格绑定出口', type: 'bool',
-        hint: '每个号第一次用到哪个代理就绑定哪个。关：绑定的代理满了或在熔断冷却时换别的出口并重新绑定，可用性优先（默认）。开：这时只换号、不换出口，号都出不去就返回 429；同一个号始终从同一个 IP 出去。代理被删除或手动禁用时仍会重新绑定。在 Cookie 池里可以手动指定绑定' },
-      { k: 'fallback_anon', label: 'cookie 失效时降级匿名', type: 'bool',
-        hint: '关：直接报错，能立刻发现该换号了（默认）。开：继续跑，但要登录的模型会被静默降级成 3.5 Flash-Lite、思考链消失，客户端看不出来' },
-      { k: 'strict_model', label: '严格模型校验', type: 'bool',
-        hint: '开：服务端自报的模型跟请求的不一致时（通常是这个号这一档额度用完、被静默降级），不把降级后的回答当成功返回，而是换下一个号重试；全池都被降级就回 429 insufficient_quota（code: model_downgraded）。流式在吐出第一个字之前就判断。关：照常返回降级后的回答（默认）' },
-      { k: 'strict_model_cooldown_min', label: '降级冷却（分钟）', type: 'int', min: 0, max: 10080,
-        hint: '严格模型校验开着时，被降级的号在这个模型上歇多久再用。网页端用量按 5 小时窗口算，默认 300；0=不记，每次请求都重新试' },
+      { k: 'proxy_cooldown_min', label: 'Circuit-breaker cooldown (minutes)', type: 'int', min: 0, max: 10080,
+        hint: 'How long to wait before returning a failed proxy to the pool after 5 consecutive failures. Empirically, blocked exits recover in 106–121 minutes; default is 120. Set to 0 to disable auto-recovery (requires a manual reset in the proxy pool page).' },
+      { k: 'fallback_direct', label: 'Fall back to direct when no proxy available', type: 'bool',
+        hint: 'Off: returns 429 directly, the host IP is never exposed to upstream (default). On: availability first, but upstream sees the host\'s real exit' },
+      { k: 'strict_proxy_binding', label: 'Strictly bind account to exit', type: 'bool',
+        hint: 'Each account is bound to whichever proxy it first uses. Off: when the bound proxy is full or in circuit-breaker cooldown, switch to another exit and rebind, availability first (default). On: switch only the account, never the exit; if no account can get out, return 429, and the same account always leaves from the same IP. Still rebinds when the proxy is deleted or manually disabled. The binding can be set manually in the Cookie Pool' },
+      { k: 'fallback_anon', label: 'Fall back to anonymous when cookie is invalid', type: 'bool',
+        hint: 'Off: errors outright, so you notice right away that the account needs replacing (default). On: keeps going, but login-only models are silently downgraded to 3.5 Flash-Lite, the reasoning chain disappears, and the client can\'t tell' },
+      { k: 'strict_model', label: 'Strict model check', type: 'bool',
+        hint: 'On: when the server\'s self-reported model differs from the one requested (usually this account\'s tier quota is used up and it was silently downgraded), don\'t treat the downgraded answer as success, but retry on the next account; when the whole pool is downgraded, return 429 insufficient_quota (code: model_downgraded). For streaming this is decided before the first token is emitted. Off: return the downgraded answer as usual (default)' },
+      { k: 'strict_model_cooldown_min', label: 'Downgrade cooldown (minutes)', type: 'int', min: 0, max: 10080,
+        hint: 'With strict model check on, how long a downgraded account rests for this model before being used again. Web usage is counted over a 5-hour window, default 300; 0=don\'t remember, retry on every request' },
     ],
   },
   {
-    title: '数据与日志',
+    title: 'Data and logs',
     fields: [
-      { k: 'retention_days', label: '明细保留（天）', type: 'int', min: 1, max: 3650,
-        hint: '过期只删明细，聚合数据永久保留' },
-      { k: 'log_requests', label: '打印请求日志', type: 'bool' },
+      { k: 'retention_days', label: 'Detail retention (days)', type: 'int', min: 1, max: 3650,
+        hint: 'Only details expire, aggregates are kept forever' },
+      { k: 'log_requests', label: 'Print request log', type: 'bool' },
       { k: 'debug_http', label: 'Debug: capture upstream requests', type: 'bool',
         hint: 'On by default: capture every request sent to Google (method, full URL, all headers, optional body preview) and inspect or copy it on the HTTP Dump page. Keeps the latest 200 in memory, cleared on restart. Useful when TLS fingerprints/headers, cookies or proxies do not look right. Cookie and Authorization values are redacted unless started with --debug-http-secrets; add --debug-http to also write dumps to stderr/docker logs. High volume, turn it off when done' },
+      { k: 'log_content', label: 'Log prompt &amp; response bodies', type: 'bool',
+        hint: 'Stores full prompt, response and reasoning text in the requests table. On by default. Retrieve via GET /admin/api/requests.' },
+      { k: 'log_client', label: 'Log caller IP &amp; headers', type: 'bool',
+        hint: 'Stores the caller IP, port, User-Agent and an allowlist of request headers (including the OpenAI SDK x-stainless-* headers). Credentials and cookies are never stored. Set trust_proxy in config.json when running behind nginx or Cloudflare.' },
     ],
   },
 ];
@@ -1225,8 +1229,8 @@ async function loadRtCfg() {
   const data = await api('api/config');
   if (!data) return;
   rtCfgCache = data.config; rtModels = data.models || [];
-  // 每组先放输入框类字段（自适应多列网格），开关单独成行排在下面：开关的说明普遍
-  // 很长，塞进网格的窄列里标签会被挤成一字一行。
+  // Each group lists input-type fields first (auto multi-column grid), with toggles on their own rows below: a toggle's
+  // description is usually long, and cramming it into a narrow grid column would squeeze the label to one character per line.
   const inputItem = f => {
     const v = rtCfgCache[f.k];
     let input;
@@ -1261,17 +1265,17 @@ async function loadRtCfg() {
     </div>`;
   }).join('');
 
-  // 三列（项/值/怎么改）挤在窄栏里读不动，第三列换成 title 悬浮
+  // Three columns (item/value/how to change) are unreadable crammed into a narrow column, so the third becomes a title tooltip
   const d = data.deploy || {};
   document.querySelector('#deployTable tbody').innerHTML = [
-    ['监听', `${escapeHtml(d.host || '')}:${d.port}`, 'compose 的 ports + --port'],
-    ['数据库', escapeHtml(d.db_path || ''), 'compose 的 volumes + --db'],
-    ['Cookie 播种文件', d.cookie_file ? escapeHtml(d.cookie_file) : '<span class="badge muted">未配置</span>',
-     '启动时把文件内容导入 Cookie 池；之后从「Cookie 池」页面管理'],
-    ['面板鉴权', d.admin_auth ? '<span class="badge ok">已开启</span>'
-                             : '<span class="badge fail">未设 token</span>', 'compose 的 ADMIN_TOKEN'],
-    ['API Key', d.api_key_locked ? '<span class="badge">部署锁定</span>'
-                                 : '<span class="badge ok">面板可轮换</span>', 'compose 的 API_KEY'],
+    ['Listening', `${escapeHtml(d.host || '')}:${d.port}`, "compose's ports + --port"],
+    ['Database', escapeHtml(d.db_path || ''), "compose's volumes + --db"],
+    ['Cookie seed file', d.cookie_file ? escapeHtml(d.cookie_file) : '<span class="badge muted">Not configured</span>',
+     'Imports the file contents into the cookie pool at startup; manage from the "Cookie Pool" page afterward'],
+    ['Panel auth', d.admin_auth ? '<span class="badge ok">Enabled</span>'
+                             : '<span class="badge fail">No token set</span>', "compose's ADMIN_TOKEN"],
+    ['API Key', d.api_key_locked ? '<span class="badge">Deploy-locked</span>'
+                                 : '<span class="badge ok">Rotatable in panel</span>', "compose's API_KEY"],
   ].map(r => `<tr><td title="${escapeHtml(r[2])}">${r[0]}</td>
       <td class="pre" style="word-break:break-all;">${r[1]}</td></tr>`).join('');
 }
@@ -1286,19 +1290,19 @@ async function saveRtCfg() {
       : f.type === 'int' ? parseInt(el.value, 10)
       : el.value.trim();
   }
-  msg.textContent = t('保存中…'); msg.style.color = 'var(--muted)';
+  msg.textContent = t('Saving…'); msg.style.color = 'var(--muted)';
   const res = await fetch('api/config', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    msg.textContent = t('保存失败：') + t(data.error || res.status);
+    msg.textContent = t('Save failed: ') + t(data.error || res.status);
     msg.style.color = 'var(--fail)';
     return;
   }
   rtCfgCache = data.config;
-  msg.textContent = t('已保存并生效');
+  msg.textContent = t('Saved and applied');
   msg.style.color = 'var(--ok)';
   setTimeout(() => { msg.textContent = ''; }, 3000);
 }
@@ -1308,25 +1312,25 @@ const ERR_BADGE = {
   blocked_sorry: 'fail', upstream_429: 'fail', upstream_http_error: 'fail', network: 'fail',
 };
 const ERR_DESC = {
-  upstream_rejected: '上游返回 200 但没有内容帧。实测是瞬时拒绝，隔几分钟自愈，跟频率/并发/累积次数都无关 —— 重试即可，不用调限流。',
-  bad_tool_output: '模型写的工具调用 JSON 解析不了，报错括号里有围栏长度和出错位置。偶发，重试通常就好；反复出现请带上报错开 issue。',
-  rate_limited_local: '本地限流挡下的（slot 满）。要更高产能就在「代理池」加代理。',
-  blocked_sorry: '被 Google 重定向到 sorry/index，该出口 IP 进了黑名单。换代理，6-24 小时才恢复。',
-  upstream_429: '上游直接 429。同样是出口 IP 嫌疑，换代理。',
-  upstream_http_error: '上游返回非 200 的其它状态码，可能是协议变更或临时故障。',
-  network: '连不上代理 / DNS / TLS 握手失败。检查代理可用性 —— 实测代理服务商出口质量参差，劣质出口会连续失败。',
-  bad_request: '客户端请求本身有问题（模型名不存在、传了不支持的字段）。',
+  upstream_rejected: 'Upstream returned 200 but with no content frame. Measured to be a transient refusal that self-heals in a few minutes, unrelated to rate/concurrency/cumulative count — just retry, no need to adjust rate limits.',
+  bad_tool_output: 'The tool-call JSON the model wrote could not be parsed; the error in brackets gives the fence length and the failing position. Occasional, a retry usually fixes it; if it keeps happening, open an issue with the error.',
+  rate_limited_local: 'Blocked by local rate limiting (slot full). For more capacity, add proxies on the "Proxy Pool" page.',
+  blocked_sorry: 'Redirected by Google to sorry/index; this exit IP is blacklisted. Switch proxies; it recovers only in 6-24 hours.',
+  upstream_429: 'Upstream returned 429 directly. Also an exit-IP suspicion, switch proxies.',
+  upstream_http_error: 'Upstream returned a non-200 status code, possibly a protocol change or a temporary fault.',
+  network: 'Can\'t reach the proxy / DNS / TLS handshake failed. Check proxy availability — measured, proxy providers vary in exit quality, and a poor exit fails repeatedly.',
+  bad_request: 'The client request itself is faulty (nonexistent model name, unsupported field passed).',
 };
 
 function escapeHtml(s) {
   return (s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-// 服务端会静默降级（例如请求 4 Carbon 实际给的是 3.5 Flash-Lite），只看请求名发现不了。
-// upstream_model 取自响应帧里服务端自报的显示名；跟请求的对不上时标黄。
+// The server can silently downgrade (e.g. a request for 4 Carbon actually gets 3.5 Flash-Lite), which the request name alone can't reveal.
+// upstream_model comes from the server's self-reported display name in the response frame; it's flagged yellow when it doesn't match the request.
 //
-// 媒体模型例外：生图/音乐的后端名（Nano Banana / Lyria）跟请求名本来就不同，是预期
-// 映射不是降级——真失败会直接报错不落 200 记录，所以这里把它们当"一致"，不误标黄。
+// Media models are an exception: the backend names for image/music generation (Nano Banana / Lyria) naturally differ from the request name, an expected
+// mapping rather than a downgrade — a real failure errors outright without a 200 record, so these are treated as "matching" and not falsely flagged yellow.
 const upstreamExpected = { image: 'nanobanana', music: 'lyria' };
 function upstreamCell(r) {
   const up = r.upstream_model || '';
@@ -1337,19 +1341,19 @@ function upstreamCell(r) {
                (upstreamExpected[nm] && nu.startsWith(upstreamExpected[nm]));
   return same
     ? escapeHtml(up)
-    : '<span class="badge warn" title="' + escapeHtml(t('服务端实际使用的模型与请求的不一致')) + '">'
+    : '<span class="badge warn" title="' + escapeHtml(t('The model the server actually used differs from the one requested')) + '">'
       + escapeHtml(up) + '</span>';
 }
 
 async function addProxy() {
   const data = await modalForm({
-    title: '添加代理',
-    desc: '一个代理 = 一个独立 IP slot，享有独立的并发/RPM/RPH 配额。',
+    title: 'Add proxy',
+    desc: 'One proxy = one independent IP slot with its own concurrency/RPM/RPH quota.',
     fields: [
-      { name: 'name', label: '名称', placeholder: 'vps-uk-1', required: true,
-        hint: '随便起，admin 面板里用来区分' },
-      { name: 'url', label: '代理 URL', placeholder: 'http://user:pass@1.2.3.4:8080', required: true,
-        hint: '支持 http:// / https:// / socks5:// 协议' },
+      { name: 'name', label: 'Name', placeholder: 'vps-uk-1', required: true,
+        hint: 'Any name you like, used to tell them apart in the admin panel' },
+      { name: 'url', label: 'Proxy URL', placeholder: 'http://user:pass@1.2.3.4:8080', required: true,
+        hint: 'Supports the http:// / https:// / socks5:// schemes' },
     ],
   });
   if (!data) return;
@@ -1359,20 +1363,20 @@ async function addProxy() {
     body: JSON.stringify({ name: data.name, url: data.url, weight: 1 }),
   });
   const j = await r.json();
-  if (j.error) return flash(t('添加失败：') + t(j.error));
-  flash(t('代理已添加'));
+  if (j.error) return flash(t('Add failed: ') + t(j.error));
+  flash(t('Proxy added'));
   await refreshPage();
 }
 async function delProxy(id) {
   const ok = await modalConfirm({
-    title: '删除代理',
-    desc: `确定删除代理 #${id}？此操作不可撤销。`,
-    confirmText: '删除',
+    title: 'Delete proxy',
+    desc: `Delete proxy #${id}? This cannot be undone.`,
+    confirmText: 'Delete',
     danger: true,
   });
   if (!ok) return;
   await api('api/proxies/' + id, { method: 'DELETE' });
-  flash('已删除');
+  flash('Deleted');
   await refreshPage();
 }
 async function toggleProxy(id) {
@@ -1381,13 +1385,13 @@ async function toggleProxy(id) {
 }
 async function resetProxy(id) {
   await api('api/proxies/' + id + '/reset', { method: 'POST' });
-  flash('已重置失败计数');
+  flash('Failure count reset');
   await refreshPage();
 }
-// Cookie 池 ────────────────────────────────────────────────────────────────
+// Cookie pool ────────────────────────────────────────────────────────────────
 
-// 导入预览里逐个打勾的关键项。req 只标 SAPISID：后端也只强制这一项（要用它算
-// SAPISIDHASH 授权头），其余缺了不一定不能用，标成必填会把能用的号挡在外面。
+// Key items ticked one by one in the import preview. Only SAPISID is marked req: the backend only enforces this one (it is
+// used to compute the SAPISIDHASH auth header); the rest may still work when missing, and marking them required would keep usable accounts out.
 const COOKIE_KEYS = [
   { k: 'SAPISID', req: true },
   { k: '__Secure-1PSID' },
@@ -1395,12 +1399,12 @@ const COOKIE_KEYS = [
   { k: 'OSID' },
 ];
 
-// 跟后端 cookieTemplateOrder 保持一致：对象形态的 JSON 按这个顺序拼，再接上按名字排序的其余项。
-// 顺序必须确定，否则同一份 cookie 因键顺序不同拼出两种串，按内容去重就失效了。
+// Kept in line with the backend cookieTemplateOrder: object-shaped JSON is joined in this order, then the rest sorted by name.
+// The order must be deterministic, otherwise the same cookie joins into two strings depending on key order and content dedup breaks.
 const COOKIE_TEMPLATE_ORDER = ['SID', 'HSID', 'SSID', 'APISID', 'SAPISID', '__Secure-1PSID', '__Secure-1PSIDTS', 'OSID'];
 const COOKIE_TARGET_HOST = 'gemini.google.com';
 
-// 把 "k=v; k=v" 拆成对象。值里可能含 '='（base64 补位），所以只在第一个等号处切。
+// Splits "k=v; k=v" into an object. A value may contain '=' (base64 padding), so split only at the first equals sign.
 function parseCookieStr(s) {
   const out = {};
   (s || '').split(';').forEach(p => {
@@ -1418,7 +1422,7 @@ function cookieDomainMatches(domain) {
   return !d || d === COOKIE_TARGET_HOST || COOKIE_TARGET_HOST.endsWith('.' + d);
 }
 
-// 浏览器扩展导出的数组 → "k=v; k=v"。保留导出顺序；同名时 domain 更具体的胜出。
+// Browser-extension export array -> "k=v; k=v". Keeps the export order; on duplicate names the more specific domain wins.
 function joinCookieEntries(arr) {
   const order = [], byName = {};
   for (const e of arr) {
@@ -1494,39 +1498,39 @@ const COOKIE_KIND_LABEL = {
 
 async function addCookieAcct() {
   const data = await buildModal({
-    title: '导入 Cookie',
+    title: 'Import Cookie',
     wide: true,
-    desc: '在已登录的 <code>https://gemini.google.com</code> 页面用 Cookie-Editor 之类的扩展 <b>Export → JSON</b>，整段粘到下面即可。',
+    desc: 'On a signed-in <code>https://gemini.google.com</code> page, use an extension such as Cookie-Editor to <b>Export → JSON</b> and paste the whole thing below.',
     bodyHTML: `
       <div class="field">
-        <label>标签</label>
-        <input data-name="label" type="text" placeholder="例如账号邮箱，可留空" />
-        <div class="hint">仅用于面板里区分账号，不参与请求。</div>
+        <label>Label</label>
+        <input data-name="label" type="text" placeholder="e.g. the account email, optional" />
+        <div class="hint">Only used to tell accounts apart in the panel, not part of requests.</div>
       </div>
 
       <div class="field">
-        <label>账号序号</label>
+        <label>Account index</label>
         <input data-name="authuser" type="text" inputmode="numeric" value="0" />
-        <div class="hint">浏览器里同时登了多个 Google 号才需要改：打开那个号的 Gemini，地址栏是 /u/1/ 就填 1，没有 /u/ 就是 0。同一串 cookie 想当几个号用，就导入几次、各填各的序号。</div>
+        <div class="hint">Only change this when several Google accounts are signed in to the browser: open that account's Gemini, and if the address bar shows /u/1/ enter 1, no /u/ means 0. To use one cookie string as several accounts, import it several times with a different index each.</div>
       </div>
 
       <div class="field">
         <label>Cookie JSON <span class="req">*</span>
-          <a href="#" data-role="pickfile" style="float:right;font-weight:normal;">从文件读取</a></label>
+          <a href="#" data-role="pickfile" style="float:right;font-weight:normal;">Read from file</a></label>
         <input type="file" data-role="file" accept=".json,.txt,application/json,text/plain" style="display:none;" />
         <textarea data-name="cookie" rows="9" spellcheck="false" style="font-family:var(--mono);font-size:12px;"
           placeholder='[{"domain": ".google.com", "name": "SAPISID", "value": "..."}, ...]'></textarea>
         <div class="ck-extra" data-role="preview"></div>
-        <div class="hint">不是 gemini.google.com 的项（youtube.com、accounts.google.com 等）会自动丢掉。
-        也认 <code>{"SID": "...", ...}</code> 对象、Playwright storageState、DevTools「复制为 cURL」和普通的 <code>k=v; k=v</code> 串。
-        建议用 Firefox 导出（Chrome 新版本的会话绑在设备上，续不了）。</div>
+        <div class="hint">Items not for gemini.google.com (youtube.com, accounts.google.com, etc.) are dropped automatically.
+        Also accepts a <code>{"SID": "...", ...}</code> object, Playwright storageState, DevTools "Copy as cURL" and a plain <code>k=v; k=v</code> string.
+        Exporting with Firefox is recommended (Chrome's newer sessions are bound to the device and can't be renewed).</div>
       </div>
 
       <div class="field" style="margin-top:14px;">
-        <label>备注</label>
-        <input data-name="note" type="text" placeholder="可留空" />
+        <label>Note</label>
+        <input data-name="note" type="text" placeholder="optional" />
       </div>`,
-    submitText: '导入',
+    submitText: 'Import',
     onReady: (overlay) => {
       const ta = overlay.querySelector('[data-name=cookie]');
       const pv = overlay.querySelector('[data-role=preview]');
@@ -1567,22 +1571,23 @@ async function addCookieAcct() {
       const label = (overlay.querySelector('[data-name=label]').value || '').trim();
       const note = (overlay.querySelector('[data-name=note]').value || '').trim();
       const authuser = parseAuthUser(overlay.querySelector('[data-name=authuser]').value);
-      if (authuser === null) return { error: '账号序号要填 0 到 9 的整数' };
+      if (authuser === null) return { error: 'Account index must be an integer from 0 to 9' };
       const r = parseCookieInput(overlay.querySelector('[data-name=cookie]').value);
       if (r.error) return { error: r.error };
       const cookie = r.cookie;
-      if (!cookie) return { error: 'Cookie 不能为空' };
-      if (!parseCookieStr(cookie).SAPISID) return { error: 'cookie 里没有 SAPISID，多半没复制全' };
+      if (!cookie) return { error: 'Cookie cannot be empty' };
+      if (!parseCookieStr(cookie).SAPISID) return { error: 'Missing SAPISID in cookie, likely incomplete' };
       return { label, cookie, note, authuser };
     },
   });
   if (!data) return;
-  // 只提醒不拦：OSID 2026-11 才变成必需，判据只来自一个号的实测，硬拦可能挡掉能用的号。
+  // Warn only, don't block: OSID became required only in 2026-11, and the judgement comes from one
+  // measured account, so a hard block could reject an account that still works.
   if (!/(^|;\s*)OSID=/.test(data.cookie)) {
     const go = await modalConfirm({
-      title: '缺 OSID',
-      desc: '这串 cookie 里没有 OSID。gemini.google.com 现在要求这一项，缺了请求会被跳去登录页。请在已登录的 gemini.google.com 页面重新导出（F12 → 网络 → 任一发往 gemini.google.com 的请求 → 复制为 cURL）。',
-      confirmText: '仍然导入',
+      title: 'Missing OSID',
+      desc: 'This cookie has no OSID. gemini.google.com now requires it and redirects requests to the sign-in page without it. Re-export on a signed-in gemini.google.com page (F12 → Network → any request to gemini.google.com → Copy as cURL).',
+      confirmText: 'Import anyway',
     });
     if (!go) return;
   }
@@ -1592,12 +1597,12 @@ async function addCookieAcct() {
     body: JSON.stringify(data),
   });
   const j = await r.json();
-  if (j.error) return flash('导入失败：' + j.error);
-  flash('Cookie 已导入 #' + j.id);
+  if (j.error) return flash('Import failed: ' + j.error);
+  flash('Cookie imported #' + j.id);
   await refreshPage();
 }
 
-// parseAuthUser 把账号序号输入框的值转成 0..9 的整数，不合法返回 null。空 = 0。
+// parseAuthUser converts the account-index input value into an integer 0..9, returning null if invalid. Empty = 0.
 function parseAuthUser(v) {
   const s = String(v ?? '').trim();
   if (s === '') return 0;
@@ -1607,56 +1612,56 @@ function parseAuthUser(v) {
 
 async function editCookieAcct(id, label, note, authuser, proxyId) {
   const proxies = (await api('api/proxies')).items || [];
-  const proxyOptions = [{ value: '0', label: '自动（第一次用到哪个代理就绑哪个）' }]
-    .concat(proxies.map(p => ({ value: String(p.id), label: '#' + p.id + ' ' + (p.name || p.url) + (p.enabled ? '' : '（已禁用）') })));
+  const proxyOptions = [{ value: '0', label: 'Auto (bind to whichever proxy is used first)' }]
+    .concat(proxies.map(p => ({ value: String(p.id), label: '#' + p.id + ' ' + (p.name || p.url) + (p.enabled ? '' : ' (disabled)') })));
   const fields = [
-    { name: 'label', label: '标签', value: label || '', placeholder: '账号邮箱' },
-    { name: 'authuser', label: '账号序号', value: String(authuser || 0),
-      hint: '浏览器里同时登了多个 Google 号时用：地址栏 /u/1/ 填 1，没有 /u/ 填 0。' },
-    { name: 'note', label: '备注', value: note || '', placeholder: '可留空' },
+    { name: 'label', label: 'Label', value: label || '', placeholder: 'account email' },
+    { name: 'authuser', label: 'Account index', value: String(authuser || 0),
+      hint: 'Used when several Google accounts are signed in to the browser: address bar /u/1/ means 1, no /u/ means 0.' },
+    { name: 'note', label: 'Note', value: note || '', placeholder: 'optional' },
   ];
   if (proxies.length) {
-    fields.push({ name: 'proxy_id', label: '绑定出口', value: String(proxyId || 0), options: proxyOptions,
-      hint: '这个号固定从哪个代理出去。配合设置里的「账号严格绑定出口」，绑定的代理满了也不会换 IP。' });
+    fields.push({ name: 'proxy_id', label: 'Bound exit', value: String(proxyId || 0), options: proxyOptions,
+      hint: 'Which proxy this account always leaves from. Combined with "Strictly bind account to exit" in Settings, the IP does not change even when the bound proxy is full.' });
   }
   const data = await modalForm({
-    title: '编辑 Cookie #' + id,
-    desc: '只改标签、备注、账号序号和绑定出口，不动 cookie 本身。要换 cookie 请删掉重新导入。',
+    title: 'Edit Cookie #' + id,
+    desc: 'Only changes the label, note, account index and bound exit, not the cookie itself. To replace the cookie, delete and re-import.',
     fields,
   });
   if (!data) return;
   const au = parseAuthUser(data.authuser);
-  if (au === null) return flash(t('账号序号要填 0 到 9 的整数'));
+  if (au === null) return flash(t('Account index must be an integer from 0 to 9'));
   const body = { label: data.label, note: data.note, authuser: au };
   if (data.proxy_id !== undefined) body.proxy_id = parseInt(data.proxy_id, 10) || 0;
   const j = await api('api/cookies/' + id, {
     method: 'PATCH', body: JSON.stringify(body),
   });
-  if (j.error) return flash(t('保存失败：') + t(j.error));
-  flash(t('已保存'));
+  if (j.error) return flash(t('Save failed: ') + t(j.error));
+  flash(t('Saved'));
   await refreshPage();
 }
 
-// 检测 cookie 还有没有登录态。判据是 /app 页面里有没有 SNlM0e——cookie 失效时
-// Gemini 不报错、只是把你当匿名，纯文本请求照样 200，所以不能拿"请求成功"当判据。
+// Check whether the cookie still has a signed-in session. The criterion is whether the /app page contains SNlM0e — when a cookie is invalid
+// Gemini doesn't error, it just treats you as anonymous, and a plain-text request still returns 200, so "request succeeded" can't be the criterion.
 async function checkCookieAcct(id, btn) {
   const old = btn.textContent;
-  btn.textContent = t('检测中…'); btn.disabled = true;
+  btn.textContent = t('Checking…'); btn.disabled = true;
   try {
     const r = await fetch('api/cookies/' + id + '/check',
       { method: 'POST', credentials: 'include' });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { flash(t('检测失败：') + t(d.error || r.status)); return; }
-    const via = d.proxy_name ? `，出口 ${d.proxy_name}` : '';
+    if (!r.ok) { flash(t('Check failed: ') + t(d.error || r.status)); return; }
+    const via = d.proxy_name ? `, egress ${d.proxy_name}` : '';
     flash((d.ok ? '✓ #' + id + ' ' : '✗ #' + id + ' ') + (d.detail || '') +
-          `${via}，${d.took_ms}ms`);
+          `${via}, ${d.took_ms}ms`);
     await refreshPage();
   } finally {
     btn.textContent = old; btn.disabled = false;
   }
 }
 
-// 手动触发一次会话保活（刷新 1PSIDTS + SIDCC）。后台启动 15 秒后跑第一次，之后每 10 分钟。
+// Manually trigger one session keepalive (refresh 1PSIDTS + SIDCC). The background job runs it first 15 seconds after startup, then every 10 minutes.
 async function rotateCookieAcct(id, btn) {
   const old = btn.textContent;
   btn.textContent = '…'; btn.disabled = true;
@@ -1664,9 +1669,9 @@ async function rotateCookieAcct(id, btn) {
     const r = await fetch('api/cookies/' + id + '/rotate',
       { method: 'POST', credentials: 'include' });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { flash(t('保活失败：') + t(d.error || r.status)); return; }
+    if (!r.ok) { flash(t('Keepalive failed: ') + t(d.error || r.status)); return; }
     flash((d.ok ? '✓ #' + id + ' ' : '✗ #' + id + ' ') + (d.detail || '') +
-          (d.next_sec ? `，服务端建议 ${d.next_sec}s 后再来` : ''));
+          (d.next_sec ? `, upstream suggests retry in ${d.next_sec}s` : ''));
     await refreshPage();
   } finally { btn.textContent = old; btn.disabled = false; }
 }
@@ -1678,21 +1683,21 @@ async function toggleCookieAcct(id) {
 
 async function delCookieAcct(id) {
   const ok = await modalConfirm({
-    title: '删除 Cookie',
-    desc: `确定删除账号 #${id}？此操作不可撤销，删除后请求不再用它。`,
-    confirmText: '删除', danger: true,
+    title: 'Delete Cookie',
+    desc: `Delete account #${id}? This cannot be undone, and requests will no longer use it.`,
+    confirmText: 'Delete', danger: true,
   });
   if (!ok) return;
   await api('api/cookies/' + id, { method: 'DELETE' });
-  flash('已删除');
+  flash('Deleted');
   await refreshPage();
 }
 
 async function doLogout() {
   const ok = await modalConfirm({
-    title: '退出登录',
-    desc: '退出后需要重新输入管理员 token 才能进来。服务本身不受影响，API 照常提供。',
-    confirmText: '退出',
+    title: 'Log out',
+    desc: 'After logging out you need to enter the admin token again to get back in. The service itself is unaffected and the API keeps serving.',
+    confirmText: 'Log out',
     danger: true,
   });
   if (!ok) return;
@@ -1701,19 +1706,19 @@ async function doLogout() {
   renderLogin();
 }
 
-// 连通性诊断 ──────────────────────────────────────────────────────────────
+// Connectivity test ──────────────────────────────────────────────────────────────
 
 async function populateTestProxies() {
   const sel = document.getElementById('testProxy');
   if (!sel) return;
-  // 清掉旧的代理选项（保留前两个固定项）
+  // Clear the old proxy options (keep the first two fixed items)
   while (sel.options.length > 2) sel.remove(2);
   try {
     const data = await api('api/proxies');
     (data.items || []).filter(p => p.enabled).forEach(p => {
       const opt = document.createElement('option');
       opt.value = p.id;
-      opt.text = (LANG === 'en' ? 'Proxy: ' : '代理: ') + t(p.name);
+      opt.text = (LANG === 'en' ? 'Proxy: ' : 'Proxy: ') + t(p.name);
       sel.appendChild(opt);
     });
   } catch (e) { /* ignore — login redirect handled in api() */ }
@@ -1724,34 +1729,34 @@ async function runTest() {
   const proxy = sel.value;
   const box = document.getElementById('testResult');
   box.style.display = 'block';
-  box.innerHTML = `<div class="empty">${t('正在测试…（最多等 30 秒）')}</div>`;
+  box.innerHTML = `<div class="empty">${t('Testing... (up to 30s)')}</div>`;
   try {
     const url = 'api/test' + (proxy !== '' ? '?proxy_id=' + proxy : '');
     const r = await api(url);
     const statusBadge = {
-      success: '<span class="badge ok">' + t('成功') + '</span>',
-      blocked_sorry: '<span class="badge fail">' + t('被风控（302）') + '</span>',
-      rate_limited: '<span class="badge fail">' + t('被限流（429）') + '</span>',
-      upstream_error: '<span class="badge fail">' + t('上游错误') + '</span>',
-      network_error: '<span class="badge fail">' + t('网络层错误') + '</span>',
+      success: '<span class="badge ok">' + t('Success') + '</span>',
+      blocked_sorry: '<span class="badge fail">' + t('Blocked (302)') + '</span>',
+      rate_limited: '<span class="badge fail">' + t('Rate-limited (429)') + '</span>',
+      upstream_error: '<span class="badge fail">' + t('Upstream error') + '</span>',
+      network_error: '<span class="badge fail">' + t('Network-layer error') + '</span>',
     }[r.status] || `<span class="badge muted">${escapeHtml(r.status)}</span>`;
-    const proxyDesc = (t(r.proxy_name) || '-') + (r.use_direct ? '' : (r.proxy_id ? ' (' + t('代理 #' + r.proxy_id) + ')' : ''));
+    const proxyDesc = (t(r.proxy_name) || '-') + (r.use_direct ? '' : (r.proxy_id ? ' (' + t('Proxy #' + r.proxy_id) + ')' : ''));
     box.innerHTML = `
       <div style="display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; font-size: 13px;">
-        <div style="color: var(--muted)">${t('结果')}</div><div>${statusBadge}</div>
+        <div style="color: var(--muted)">${t('Result')}</div><div>${statusBadge}</div>
         <div style="color: var(--muted)">HTTP code</div><div><code>${r.http_code || '-'}</code></div>
-        <div style="color: var(--muted)">${t('总用时')}</div><div><code>${r.total_ms} ms</code></div>
-        <div style="color: var(--muted)">${t('使用的 IP slot')}</div><div>${escapeHtml(proxyDesc)}</div>
-        <div style="color: var(--muted)">${t('指纹')}</div><div><code>${escapeHtml(r.impersonate)}</code></div>
-        ${r.response_text ? `<div style="color: var(--muted)">${t('回复内容')}</div><div class="pre">${escapeHtml(r.response_text)}</div>` : ''}
-        <div style="color: var(--muted)">${t('诊断说明')}</div><div style="line-height: 1.6;">${escapeHtml(t(r.diagnostic))}</div>
-        ${r.upstream_snip && !r.ok ? `<div style="color: var(--muted)">${t('上游响应片段')}</div>
+        <div style="color: var(--muted)">${t('Total time')}</div><div><code>${r.total_ms} ms</code></div>
+        <div style="color: var(--muted)">${t('IP slot used')}</div><div>${escapeHtml(proxyDesc)}</div>
+        <div style="color: var(--muted)">${t('Fingerprint')}</div><div><code>${escapeHtml(r.impersonate)}</code></div>
+        ${r.response_text ? `<div style="color: var(--muted)">${t('Response')}</div><div class="pre">${escapeHtml(r.response_text)}</div>` : ''}
+        <div style="color: var(--muted)">${t('Diagnostic')}</div><div style="line-height: 1.6;">${escapeHtml(t(r.diagnostic))}</div>
+        ${r.upstream_snip && !r.ok ? `<div style="color: var(--muted)">${t('Upstream response snippet')}</div>
           <div class="pre" style="max-height: 120px; overflow: auto; background: var(--bg); padding: 8px; border-radius: 4px;">${escapeHtml(r.upstream_snip)}</div>` : ''}
       </div>
     `;
     if (LANG === 'en') translateTree(box, true);
   } catch (e) {
-    box.innerHTML = `<div class="err">${t('测试请求失败：' + e.message)}</div>`;
+    box.innerHTML = `<div class="err">${t('Test request failed: ' + e.message)}</div>`;
   }
 }
 
@@ -1761,30 +1766,30 @@ function toggleKeyVis() {
   const el = document.getElementById('apiKeyView');
   const btn = el.parentElement.querySelector('button');
   el.type = el.type === 'password' ? 'text' : 'password';
-  if (btn) btn.textContent = t(el.type === 'password' ? '显示' : '隐藏');
+  if (btn) btn.textContent = t(el.type === 'password' ? 'Show' : 'Hide');
 }
 
 async function copyKey() {
   const el = document.getElementById('apiKeyView');
   try {
     await navigator.clipboard.writeText(el.value);
-    flash('已复制到剪贴板');
+    flash('Copied to clipboard');
   } catch (e) {
     el.type = 'text'; el.select(); document.execCommand('copy');
-    flash('已复制（兼容模式）');
+    flash('Copied (compat mode)');
   }
 }
 
 async function rotateKey() {
   const ok = await modalConfirm({
-    title: '生成新 Key',
-    desc: '现有客户端在重新配置前将无法访问。确定继续？',
-    confirmText: '生成新 Key',
+    title: 'Generate new key',
+    desc: 'Existing clients won\'t be able to connect until reconfigured. Continue?',
+    confirmText: 'Generate new key',
     danger: true,
   });
   if (!ok) return;
   await api('api/apikey', { method: 'POST' });
-  flash('已生成新 Key');
+  flash('New key generated');
   await refreshPage();
   const el = document.getElementById('apiKeyView');
   if (el) { el.type = 'text'; }
@@ -1792,22 +1797,22 @@ async function rotateKey() {
 
 async function customKey() {
   const k = await modalPrompt({
-    title: '设置自定义 API Key',
-    desc: '至少 20 字符。设置后所有客户端要更换为新 Key。',
-    label: '新 Key',
+    title: 'Set a custom API Key',
+    desc: 'At least 20 characters. After setting it, all clients must switch to the new key.',
+    label: 'New key',
     placeholder: 'sk-gemini-...',
     password: true,
   });
   if (!k) return;
-  if (k.length < 20) return flash('Key 至少 20 字符');
+  if (k.length < 20) return flash('Key must be at least 20 characters');
   const r = await fetch('api/apikey', {
     method: 'PATCH', credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ key: k }),
   });
   const j = await r.json();
-  if (j.ok) { flash('Key 已更新'); await refreshPage(); }
-  else flash(t('错误：') + t(j.error || '未知错误'));
+  if (j.ok) { flash('Key updated'); await refreshPage(); }
+  else flash(t('Error: ') + t(j.error || 'Unknown error'));
 }
 
 function flash(msg) {
@@ -1821,7 +1826,7 @@ function flash(msg) {
   setTimeout(() => toast.remove(), 1800);
 }
 
-// 自定义弹窗 ──────────────────────────────────────────────────────────────
+// Custom modals ──────────────────────────────────────────────────────────────
 //   modalConfirm({ title, desc, confirmText, danger })       -> bool
 //   modalPrompt({ title, desc, label, placeholder, value })   -> string|null
 //   modalForm({ title, desc, fields: [{name,label,...}], submitText })
@@ -1838,14 +1843,14 @@ function buildModal({ title, desc, bodyHTML, submitText, danger, wide, allowEnte
         <div class="modal-err" style="display:none;"></div>
         <div class="modal-body">${bodyHTML || ''}</div>
         <div class="actions">
-          <button class="btn muted" data-act="cancel">${t('取消')}</button>
-          <button class="btn ${danger ? 'danger' : ''}" data-act="ok">${escapeHtml(t(submitText || '确定'))}</button>
+          <button class="btn muted" data-act="cancel">${t('Cancel')}</button>
+          <button class="btn ${danger ? 'danger' : ''}" data-act="ok">${escapeHtml(t(submitText || 'OK'))}</button>
         </div>
       </div>`;
     document.body.appendChild(overlay);
     if (LANG === 'en') translateTree(overlay, true);
-    // 弹窗挂上 DOM 之后再交给调用方接事件——内容是 innerHTML 灌进去的，
-    // 早于这一步拿不到里面的节点。
+    // Hand off to the caller for events only after the modal is attached to the DOM — the content is injected via innerHTML,
+    // and the nodes inside aren't available before this step.
     if (onReady) onReady(overlay);
 
     const finish = (val) => {
@@ -1877,7 +1882,7 @@ function buildModal({ title, desc, bodyHTML, submitText, danger, wide, allowEnte
     };
     document.addEventListener('keydown', keyHandler);
 
-    // 自动 focus 第一个 input
+    // Auto-focus the first input
     setTimeout(() => {
       const first = overlay.querySelector('input,textarea');
       if (first) first.focus();
@@ -1885,7 +1890,7 @@ function buildModal({ title, desc, bodyHTML, submitText, danger, wide, allowEnte
   });
 }
 
-function modalConfirm({ title, desc, confirmText = '确定', danger = false }) {
+function modalConfirm({ title, desc, confirmText = 'OK', danger = false }) {
   return buildModal({
     title, desc, bodyHTML: '', submitText: confirmText, danger, allowEnter: true,
     onSubmit: () => true,
@@ -1900,17 +1905,17 @@ function modalPrompt({ title, desc, label, placeholder = '', value = '', hint, p
       <input type="${password ? 'password' : 'text'}" placeholder="${escapeHtml(t(placeholder))}" value="${escapeHtml(value)}" />
       ${hint ? `<div class="hint">${escapeHtml(t(hint))}</div>` : ''}
     </div>`,
-    submitText: '确定',
+    submitText: 'OK',
     onSubmit: (overlay) => {
       const v = overlay.querySelector('input').value;
-      if (!v) return { error: '不能为空' };
+      if (!v) return { error: 'Cannot be empty' };
       return v;
     },
   });
 }
 
 // fields: [{ name, label, placeholder, hint, value, required, password }]
-function modalForm({ title, desc, fields, submitText = '提交' }) {
+function modalForm({ title, desc, fields, submitText = 'Submit' }) {
   const html = fields.map(f => `
     <div class="field">
       <label>${escapeHtml(t(f.label))}${f.required ? ' *' : ''}</label>
@@ -1928,8 +1933,8 @@ function modalForm({ title, desc, fields, submitText = '提交' }) {
       for (const f of fields) {
         const el = overlay.querySelector(`[data-name="${f.name}"]`);
         const v = (el.value || '').trim();
-        if (f.required && !v) return { error: `「${f.label}」不能为空` };
-        if (f.minLength && v.length < f.minLength) return { error: `「${f.label}」至少 ${f.minLength} 字符` };
+        if (f.required && !v) return { error: `"${f.label}" cannot be empty` };
+        if (f.minLength && v.length < f.minLength) return { error: `"${f.label}" must be at least ${f.minLength} characters` };
         out[f.name] = v;
       }
       return out;
@@ -1942,8 +1947,8 @@ function modalForm({ title, desc, fields, submitText = '提交' }) {
 let currentPage = null;
 let pageSeq = 0;
 
-// 点已经选中的导航项直接忽略：重新拉一遍数据、整块内容闪一下再画回原样，
-// 用户看到的只是抖动。要重新取数有「刷新」按钮，走 refreshPage()。
+// Clicking the already-selected nav item is ignored: re-fetching the data would flash the whole content and redraw it the same,
+// which the user just sees as a flicker. To re-fetch there's a "Refresh" button, via refreshPage().
 async function switchPage(name, force = false) {
   if (!force && name === currentPage) return;
   const seq = ++pageSeq;
@@ -1955,9 +1960,9 @@ async function switchPage(name, force = false) {
   if (titleEl) titleEl.textContent = PAGE_TITLES[name] || name;
   const main = document.getElementById('main');
 
-  // 旧内容先留着，超过 200ms 还没好才显示占位——快的时候完全不闪
+  // Keep the old content first, showing a placeholder only if it isn't ready within 200ms — no flicker at all when it's fast
   const slow = setTimeout(() => {
-    if (seq === pageSeq) main.innerHTML = '<div class="empty">加载中…</div>';
+    if (seq === pageSeq) main.innerHTML = '<div class="empty">Loading…</div>';
   }, 200);
   let html;
   try {
@@ -1968,7 +1973,7 @@ async function switchPage(name, force = false) {
     return;
   }
   clearTimeout(slow);
-  if (seq !== pageSeq) return;   // 期间又点了别的页，丢弃这次结果
+  if (seq !== pageSeq) return;   // another page was clicked in the meantime, discard this result
   main.innerHTML = html;
   if (name === 'about') renderUpdate();
 
@@ -2488,10 +2493,10 @@ async function removeCA() {
   }
 }
 
-// 主动重新拉当前页的数据（「刷新」按钮、增删改之后回填）
+// Actively re-fetch the current page's data (the "Refresh" button, and repopulating after add/edit/delete)
 function refreshPage() { return switchPage(currentPage, true); }
 
-// 侧栏图标（Material Symbols 风格的简化路径，内联避免外部依赖）
+// Sidebar icons (simplified Material Symbols-style paths, inlined to avoid an external dependency)
 const ICONS = {
   dashboard: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>',
   chat: '<path d="M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2zM6 9h12v2H6V9zm8 4H6v2h8v-2z"/>',
@@ -2508,19 +2513,19 @@ const ICONS = {
   star: '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>',
 };
 const NAV = [
-  ['dashboard', '概览'],
+  ['dashboard', 'Overview'],
   ['chat', 'Chat'],
-  ['requests', '请求记录'],
+  ['requests', 'Requests'],
   ['httpdump', 'HTTP Dump'],
-  ['logs', '系统日志'],
-  ['proxies', '代理池'],
-  ['cookies', 'Cookie 池'],
-  ['settings', '设置'],
-  ['about', '关于'],
+  ['logs', 'System Logs'],
+  ['proxies', 'Proxy Pool'],
+  ['cookies', 'Cookie Pool'],
+  ['settings', 'Settings'],
+  ['about', 'About'],
 ];
 const PAGE_TITLES = {
-  dashboard: '概览', requests: '请求记录', logs: '系统日志', proxies: '代理池', cookies: 'Cookie 池', settings: '设置',
-  about: '关于',
+  dashboard: 'Overview', requests: 'Requests', logs: 'System Logs', proxies: 'Proxy Pool', cookies: 'Cookie Pool', settings: 'Settings',
+  about: 'About',
 };
 PAGE_TITLES.httpdump = 'HTTP Dump';
 PAGE_TITLES.chat = 'Chat';
@@ -2536,7 +2541,7 @@ function renderShell() {
   document.getElementById('app').innerHTML = `
     <aside class="sidebar${collapsed ? ' collapsed' : ''}">
       <div class="side-top">
-        <button class="icon-btn" onclick="toggleSidebar()" title="收起 / 展开" aria-label="收起或展开侧边栏">
+        <button class="icon-btn" onclick="toggleSidebar()" title="Collapse / Expand" aria-label="Collapse or expand sidebar">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">${ICONS.menu}</svg>
         </button>
         <span class="brand-text"><span class="spark"></span>gemini-web2api</span>
@@ -2551,25 +2556,25 @@ function renderShell() {
       <div class="side-foot">
         <div id="sideStat"></div>
         <div class="sf-sep"></div>
-        <button class="logout-btn" onclick="doLogout()" title="退出登录">
+        <button class="logout-btn" onclick="doLogout()" title="Log out">
           <svg viewBox="0 0 24 24">${ICONS.logout}</svg>
-          <span class="nav-label">退出登录</span>
+          <span class="nav-label">Log out</span>
         </button>
       </div>
     </aside>
     <div class="content">
       <div class="topbar">
-        <h1 class="page-title" id="pageTitle">概览</h1>
+        <h1 class="page-title" id="pageTitle">Overview</h1>
         <div class="topbar-right">
           <button class="upd-pill" id="updPill" style="display:none" onclick="switchPage('about')"
-                  title="查看更新"><span>有新版本</span><b id="updPillVer"></b></button>
+                  title="View update"><span>New version available</span><b id="updPillVer"></b></button>
           <a class="icon-btn" href="${REPO_URL}" target="_blank" rel="noopener"
-             title="GitHub 仓库" aria-label="GitHub">
+             title="GitHub repository" aria-label="GitHub">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">${ICONS.github}</svg>
           </a>
-          <button class="btn" id="langBtn" onclick="toggleLang()" style="padding:5px 10px;font-size:12px" title="切换语言 / Switch language">EN</button>
+          <button class="btn" id="langBtn" onclick="toggleLang()" style="padding:5px 10px;font-size:12px" title="Switch language / 切换语言">EN</button>
           <span class="dot" id="healthDot"></span>
-          <span class="muted" id="healthText">运行中</span>
+          <span class="muted" id="healthText">Running</span>
         </div>
       </div>
       <main id="main"></main>
@@ -2580,7 +2585,7 @@ function renderShell() {
   checkUpdate(false);
 }
 
-// 侧栏底部放真正有用的服务状态，而不是一个占位破折号
+// The sidebar footer shows genuinely useful service status rather than a placeholder dash
 async function loadSideStat() {
   const box = document.getElementById('sideStat');
   if (!box) return;
@@ -2593,12 +2598,12 @@ async function loadSideStat() {
     const dot = document.getElementById('healthDot');
     const ht = document.getElementById('healthText');
     if (dot) dot.classList.toggle('bad', !root);
-    if (ht) ht.textContent = t(root ? '运行中' : '无法连接');
+    if (ht) ht.textContent = t(root ? 'Running' : 'Disconnected');
     box.innerHTML = [
-      ['版本', root ? 'v' + root.version : '—'],
-      ['模型', root ? root.models.length + (LANG === 'en' ? ' models' : ' 个') : '—'],
-      ['Cookie', ck && ck.items && ck.items.length ? ck.items.length + (LANG === 'en' ? ' accounts' : ' 个') : t('匿名')],
-      ['IP slot', usage ? (usage.items || []).length + (LANG === 'en' ? ' slots' : ' 个') : '—'],
+      ['Version', root ? 'v' + root.version : '—'],
+      ['Model', root ? root.models.length + (LANG === 'en' ? ' models' : ' models') : '—'],
+      ['Cookie', ck && ck.items && ck.items.length ? ck.items.length + (LANG === 'en' ? ' accounts' : ' accounts') : t('Anonymous')],
+      ['IP slot', usage ? (usage.items || []).length + (LANG === 'en' ? ' slots' : ' slots') : '—'],
     ].map(([k, v]) => `<div class="sf-row"><span>${t(k)}</span><b>${v}</b></div>`).join('');
   } catch (e) { box.innerHTML = ''; }
 }
@@ -2610,8 +2615,8 @@ function renderLogin() {
         border-radius:4px;display:inline-block;
         clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%)"></span>
         gemini-web2api</h1>
-      <input id="tokenInput" type="password" placeholder="管理员 Token" />
-      <button class="btn" onclick="doLogin()">登录</button>
+      <input id="tokenInput" type="password" placeholder="Admin Token" />
+      <button class="btn" onclick="doLogin()">Log in</button>
       <div id="loginErr" class="err"></div>
     </div>`;
   document.getElementById('tokenInput').focus();
@@ -2626,20 +2631,20 @@ async function doLogin() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token: tok }) });
   if (r.ok) renderShell();
-  else document.getElementById('loginErr').textContent = t('Token 错误');
+  else document.getElementById('loginErr').textContent = t('Wrong token');
 }
 
-// ── 检查更新 ─────────────────────────────────────────────────────────────
-// 由浏览器直接查 GitHub releases/latest，服务端不发请求：很多部署是内网或只走代理池
-// 出网，让服务端连 GitHub 等于多一条不过代理池的出站连接。api.github.com 允许跨域，
-// 匿名每小时 60 次，所以成功结果缓存 6 小时；失败不缓存，下次打开面板再试。
-// 不做一键自更新：Docker 部署换容器里的文件重启就没了，Windows 也覆盖不了运行中的 exe，
-// 所以只给出按部署方式的现成命令和下载链接。
+// ── Check for updates ─────────────────────────────────────────────────────────────
+// The browser queries GitHub releases/latest directly, the server sends no request: many deployments are on an intranet or only reach
+// the internet through the proxy pool, so having the server connect to GitHub would be one more outbound connection not going through the pool. api.github.com allows CORS,
+// anonymous 60/hour, so a successful result is cached for 6 hours; failures aren't cached, retried the next time the panel is opened.
+// No one-click self-update: a Docker deployment loses files swapped inside the container on restart, and Windows can't overwrite a running exe,
+// so it only gives ready-made commands and download links per deployment method.
 const REPO = 'zexadev/gemini-web2api-go';
 const REPO_URL = 'https://github.com/' + REPO;
 const UPD_TTL_MS = 6 * 3600 * 1000;
 let CURRENT_VERSION = '';
-let UPD_ERR = '';      // 最近一次检查失败的原因（只放内存）
+let UPD_ERR = '';      // the reason the last check failed (kept in memory only)
 let UPD_BUSY = false;
 
 async function ensureCurrentVersion() {
@@ -2662,7 +2667,7 @@ function updCacheRead() {
   try { return JSON.parse(localStorage.getItem('updCache') || 'null'); } catch (e) { return null; }
 }
 
-// 比较 "4.25.0" 这类版本号：a>b 返回正数。
+// Compare a version number like "4.25.0": returns a positive number when a>b.
 function verCmp(a, b) {
   const pa = String(a).replace(/^v/, '').split(/[.-]/).map(n => parseInt(n, 10) || 0);
   const pb = String(b).replace(/^v/, '').split(/[.-]/).map(n => parseInt(n, 10) || 0);
@@ -2673,7 +2678,7 @@ function verCmp(a, b) {
   return 0;
 }
 
-// force=true：手动点「检查更新」，无视缓存和自动检查开关。
+// force=true: a manual click on "Check for updates", ignoring the cache and the auto-check switch.
 async function checkUpdate(force) {
   if (UPD_BUSY) return;
   await ensureCurrentVersion();
@@ -2699,8 +2704,8 @@ async function checkUpdate(force) {
     }
     UPD_BUSY = false;
     if (force) {
-      if (UPD_ERR) flash('检查失败，浏览器连不上 GitHub');
-      else flash(verCmp(c.tag, CURRENT_VERSION) > 0 ? '发现新版本' : '已是最新版本');
+      if (UPD_ERR) flash('Check failed, the browser can\'t reach GitHub');
+      else flash(verCmp(c.tag, CURRENT_VERSION) > 0 ? 'New version found' : 'Already up to date');
     }
   }
   renderUpdate();
@@ -2713,10 +2718,10 @@ async function copyText(s) {
     ta.value = s; document.body.appendChild(ta); ta.select();
     document.execCommand('copy'); ta.remove();
   }
-  flash('已复制到剪贴板');
+  flash('Copied to clipboard');
 }
 
-// 刷新顶栏的「有新版本」提示，以及「关于」页里的版本块（不在那页就只刷顶栏）。
+// Refresh the top-bar "new version" notice and the version block on the "About" page (if not on that page, only the top bar is refreshed).
 function renderUpdate() {
   const c = updCacheRead();
   const hasNew = !!(c && c.tag && CURRENT_VERSION && verCmp(c.tag, CURRENT_VERSION) > 0);
@@ -2731,17 +2736,17 @@ function renderUpdate() {
   const checked = document.getElementById('updChecked');
   const box = document.getElementById('updBox');
   if (UPD_BUSY) {
-    latest.innerHTML = `<span class="muted">${t('检查中…')}</span>`;
+    latest.innerHTML = `<span class="muted">${t('Checking…')}</span>`;
     return;
   }
   latest.innerHTML = c && c.tag
     ? `<b>v${escapeHtml(c.tag)}</b> ` + (hasNew
-        ? `<span class="badge warn">${t('有新版本')}</span>`
-        : `<span class="badge ok">${t('已是最新版本')}</span>`)
+        ? `<span class="badge warn">${t('New version available')}</span>`
+        : `<span class="badge ok">${t('Already up to date')}</span>`)
     : '—';
   checked.textContent = c && c.ts ? new Date(c.ts).toLocaleString() : '—';
   if (UPD_ERR) {
-    box.innerHTML = `<p class="err">${t('检查失败，浏览器连不上 GitHub')}（${escapeHtml(UPD_ERR)}）</p>`;
+    box.innerHTML = `<p class="err">${t('Check failed, the browser can\'t reach GitHub')} (${escapeHtml(UPD_ERR)})</p>`;
     return;
   }
   if (!hasNew) { box.innerHTML = ''; return; }
@@ -2751,33 +2756,33 @@ function renderUpdate() {
   const sums = (c.assets || []).find(a => /SHA256SUMS/i.test(a.name));
   box.innerHTML = `
     <div class="upd-new">
-      <h3><span>发现新版本</span> v${escapeHtml(c.tag)}</h3>
+      <h3><span>New version found</span> v${escapeHtml(c.tag)}</h3>
       <div class="muted" style="font-size:12px;">${c.published ? new Date(c.published).toLocaleDateString() : ''}</div>
       <details class="note" open style="margin-top:8px;">
-        <summary>更新内容</summary>
+        <summary>What's new</summary>
         <div class="pre upd-notes">${escapeHtml(c.body)}</div>
       </details>
-      <div class="label">Docker 部署</div>
+      <div class="label">Docker deployment</div>
       <div class="row cmd-row">
         <code>${escapeHtml(dockerCmd)}</code>
-        <button class="btn muted" onclick="copyText(${escapeHtml(JSON.stringify(dockerCmd))})">复制</button>
+        <button class="btn muted" onclick="copyText(${escapeHtml(JSON.stringify(dockerCmd))})">Copy</button>
       </div>
-      <div class="label">二进制部署</div>
-      <p class="hint" style="margin-bottom:6px;">下载对应平台的文件，替换旧的二进制后重启即可；数据在 data/ 目录，不受影响。</p>
+      <div class="label">Binary deployment</div>
+      <p class="hint" style="margin-bottom:6px;">Download the file for your platform, replace the old binary and restart; data is in the data/ directory and is unaffected.</p>
       <ul class="asset-list">
         ${bins.map(a => `<li><a class="link" href="${escapeHtml(a.url)}" target="_blank" rel="noopener">${escapeHtml(a.name)}</a></li>`).join('')}
-        ${sums ? `<li><a class="link" href="${escapeHtml(sums.url)}" target="_blank" rel="noopener">${escapeHtml(sums.name)}</a> <span class="muted">· <span>校验和</span></span></li>` : ''}
+        ${sums ? `<li><a class="link" href="${escapeHtml(sums.url)}" target="_blank" rel="noopener">${escapeHtml(sums.name)}</a> <span class="muted">· <span>checksums</span></span></li>` : ''}
       </ul>
       <div style="margin-top:14px;">
-        <a class="btn" href="${escapeHtml(c.url || REPO_URL + '/releases')}" target="_blank" rel="noopener">在 GitHub 查看</a>
+        <a class="btn" href="${escapeHtml(c.url || REPO_URL + '/releases')}" target="_blank" rel="noopener">View on GitHub</a>
       </div>
     </div>`;
 }
 
-// ── i18n（中 ⇄ 英）───────────────────────────────────────────────────────
-// 机制：一个 MutationObserver 盯 #app，内容一变就按整段文本节点/属性精确匹配
-// I18N_EN 词典替换成英文；切回中文时从 ZH_ORIG 里恢复原文。渲染逻辑一行不用改，
-// 只在最外面套一层翻译。插值文案（带数字/名字的）不精确匹配、保持中文，属可接受。
+// ── i18n (Chinese ⇄ English) ───────────────────────────────────────────────────────
+// Mechanism: a MutationObserver watches #app, and whenever the content changes it exact-matches whole text nodes/attributes against
+// the I18N_EN dictionary and replaces them with English; switching back to Chinese restores the original from ZH_ORIG. No render logic changes,
+// only a translation layer wrapped on the outside. Interpolated text (with numbers/names) isn't exact-matched and stays in Chinese, which is acceptable.
 const I18N_EN = {
   '名称 *': 'Name *',
   '代理 URL *': 'Proxy URL *',

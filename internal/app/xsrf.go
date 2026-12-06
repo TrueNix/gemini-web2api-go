@@ -17,13 +17,14 @@ import (
 	fhttp "github.com/bogdanfinn/fhttp"
 )
 
-// Gemini 在带登录 cookie 时要求 batchexecute 请求多带一个表单字段 at（XSRF token），
-// 不带就直接 400，响应体形如 [["er",...,400,...,[{"48448350":["xsrf", ...]}]]]。
-// 匿名请求不需要它，所以这个坑一直没暴露——一挂上有效 cookie，所有请求立刻全挂。
+// When carrying a login cookie, Gemini requires batchexecute requests to include an extra form
+// field at (the XSRF token); without it you get a 400 outright, with a response body like
+// [["er",...,400,...,[{"48448350":["xsrf", ...]}]]]. Anonymous requests do not need it, so this
+// trap stayed hidden — the moment a valid cookie is attached, every request fails at once.
 //
-// token 来自 /app 页面 HTML 里的 "SNlM0e":"<token>:<毫秒时间戳>"，跟 cookie 会话
-// 绑定，所以按 cookie 分别缓存。实测同一 token 可以复用，过期后服务端还是回 xsrf
-// 错误，调用方拿到这个错要 invalidate 再取一次。
+// The token comes from "SNlM0e":"<token>:<millisecond timestamp>" in the /app page HTML, bound to
+// the cookie session, so it is cached per cookie. In practice the same token is reusable; after it
+// expires the server still returns the xsrf error, and the caller who gets that error must invalidate and fetch again.
 var (
 	xsrfMu    sync.Mutex
 	xsrfCache = map[string]xsrfEntry{}
@@ -33,50 +34,52 @@ var errMissingXSRFToken = errors.New("no SNlM0e in page (cookie expired or not s
 
 type xsrfEntry struct {
 	token   string
-	pushID  string // 上传文件用的 Push-ID 头
-	pctx    string // 上传文件用的 X-Client-Pctx 头
+	pushID  string // Push-ID header used for file upload
+	pctx    string // X-Client-Pctx header used for file upload
 	fetched time.Time
 	// refreshing：后台提前刷新已经在跑，别再起第二个。
 	refreshing bool
 }
 
-// 页面上的 token 没写明有效期，取个保守值定期重取。
+// The page token does not state a lifetime, so use a conservative value and periodically re-fetch.
 //
-// 满 xsrfRefreshAhead 之后命中缓存的请求照常拿旧 token 立刻返回，同时在后台重抓一次
-// （#112）：否则每过 20 分钟就有一个真实请求要同步等 /app，走代理时多 0.6-1.2 秒。
-// 只由真实请求触发，不定时巡检——没有流量的号不该被一直打 /app。
+// Once xsrfRefreshAhead has passed, requests that hit the cache still get the old token and return
+// immediately, while a background re-fetch runs (#112): otherwise every 20 minutes one real request
+// would have to wait synchronously on /app, adding 0.6-1.2s through a proxy.
+// Triggered only by real requests, no periodic sweep -- an idle account shouldn't keep hitting /app.
 const (
 	xsrfTTL          = 20 * time.Minute
 	xsrfRefreshAhead = 15 * time.Minute
 )
 
-// fetchAppTokensFn 便于测试替换。
+// fetchAppTokensFn can be swapped out in tests.
 var fetchAppTokensFn = fetchAppTokens
 
 var snlm0eRe = regexp.MustCompile(`"SNlM0e":"([^"]{10,200})"`)
 
-// 上传要的两个页面参数，跟 XSRF token 同页取，省一次页面请求。
+// The two page params needed for upload, fetched from the same page as the XSRF token to save one page request.
 var pushIDRe = regexp.MustCompile(`"qKIAYe":"([^"]{4,400})"`)
 
 var pctxRe = regexp.MustCompile(`"Ylro7b":"([^"]{4,400})"`)
 
-// cookieKey 用 cookie 的短摘要当缓存键，避免把整串凭证塞进 map key。
+// cookieKey uses a short digest of the cookie as the cache key, avoiding putting the whole credential into a map key.
 func cookieKey(cookie string) string {
 	sum := sha1.Sum([]byte(cookie))
 	return hex.EncodeToString(sum[:8])
 }
 
-// xsrfKey 是缓存键：cookie 摘要 + 账号序号。同一串 cookie 里登着好几个号时，
-// 每个号（/u/N）页面给的 SNlM0e 不一样，拿错号的 token 发请求直接 400。
+// xsrfKey is the cache key: cookie digest + account index. When one cookie string is signed into
+// several accounts, the SNlM0e given by each account's (/u/N) page differs, and sending a request with the wrong account's token is a 400 outright.
 func xsrfKey(cookie string, authuser int) string {
 	return cookieKey(cookie) + "/" + strconv.Itoa(authuser)
 }
 
-// geminiBase 是某个账号序号对应的 gemini.google.com 前缀。
+// geminiBase is the gemini.google.com prefix for a given account index.
 //
-// 浏览器多号登录时 cookie 只有一份，选哪个号看请求路径：/u/N/ 落到第 N 个号，
-// 裸路径落到默认号（等同 /u/0/）。实测 StreamGenerate 和 batchexecute 都认路径，
-// X-Goog-AuthUser 头被忽略（裸路径 + 头写 1，会话照样落在默认号）。
+// With multiple accounts signed in, the browser has only one cookie, and which account is chosen
+// depends on the request path: /u/N/ lands on the Nth account, a bare path lands on the default
+// account (equivalent to /u/0/). In practice both StreamGenerate and batchexecute honor the path,
+// and the X-Goog-AuthUser header is ignored (a bare path + header set to 1 still lands the session on the default account).
 func geminiBase(authuser int) string {
 	if authuser > 0 {
 		return "https://gemini.google.com/u/" + strconv.Itoa(authuser)
@@ -84,9 +87,9 @@ func geminiBase(authuser int) string {
 	return "https://gemini.google.com"
 }
 
-// invalidateXSRF 丢掉某个 cookie 的缓存 token，下次取会重新抓页面。
-// 同一串 cookie 的各个账号序号一起作废：cookie 一变（轮转）或 token 被拒，
-// 哪个号的缓存都不该再信。
+// invalidateXSRF drops a cookie's cached token, so the next fetch re-scrapes the page.
+// All account indexes of the same cookie are invalidated together: once the cookie changes
+// (rotation) or the token is rejected, no account's cache should be trusted anymore.
 func invalidateXSRF(cookie string) {
 	if cookie == "" {
 		return
@@ -98,8 +101,8 @@ func invalidateXSRF(cookie string) {
 	xsrfMu.Unlock()
 }
 
-// getXSRF 取该 cookie（第 authuser 个号）对应的 XSRF token；命中缓存且没过期就直接返回。
-// cookie 为空（匿名）时返回空串——匿名请求不需要这个字段。
+// getXSRF fetches the XSRF token for this cookie (the authuser-th account); returns directly on a fresh cache hit.
+// Returns an empty string when the cookie is empty (anonymous) — anonymous requests do not need this field.
 func getXSRF(cookie string, authuser int, proxyURL string) (string, error) {
 	if cookie == "" {
 		return "", nil
@@ -128,8 +131,9 @@ func getXSRF(cookie string, authuser int, proxyURL string) (string, error) {
 	return e.token, nil
 }
 
-// refreshXSRF 是 getXSRF 的后台提前刷新。失败只清掉 refreshing 标记：旧 token 还在 TTL 内
-// 照常用，到期后由下一个请求同步重抓，跟原来一样报错。
+// refreshXSRF is getXSRF's early background refresh. On failure it only clears the refreshing flag:
+// the old token is still used within its TTL, and after expiry the next request re-fetches
+// synchronously and reports the error as before.
 func refreshXSRF(key, cookie string, authuser int, proxyURL string) {
 	fresh, err := fetchAppTokensFn(cookie, authuser, proxyURL)
 	xsrfMu.Lock()
@@ -139,14 +143,14 @@ func refreshXSRF(key, cookie string, authuser int, proxyURL string) {
 			cur.refreshing = false
 			xsrfCache[key] = cur
 		}
-		logf("[xsrf] 后台提前刷新失败，旧 token 继续用到过期: %v", err)
+		logf("[xsrf] background early refresh failed, old token stays in use until expiry: %v", err)
 		return
 	}
 	xsrfCache[key] = fresh
 }
 
-// getUploadTokens 取上传要用的 Push-ID / X-Client-Pctx，不要求页面里有 SNlM0e。
-// 缓存里有完整条目（带 XSRF）时直接用，省一次抓页面。
+// getUploadTokens fetches the Push-ID / X-Client-Pctx needed for upload; it does not require SNlM0e
+// in the page. When the cache has a complete entry (with XSRF) it is used directly, saving a page fetch.
 func getUploadTokens(cookie string, authuser int, proxyURL string) (pushID, pctx string, err error) {
 	key := xsrfKey(cookie, authuser)
 
@@ -173,9 +177,9 @@ func getUploadTokens(cookie string, authuser int, proxyURL string) (pushID, pctx
 	return e.pushID, e.pctx, nil
 }
 
-// appPageHeaders 是 GET /app 这种「打开网页」请求的 header：浏览器地址栏打开页面是
-// document / navigate，不是页面里发的 XHR（empty / cors）。抓 token 和匿名拿会话都用它，
-// 盖在 writeBrowserHeaders 的 XHR 默认值上面。
+// appPageHeaders are the headers for a "open the web page" request like GET /app: opening a page
+// from the address bar is document / navigate, not an in-page XHR (empty / cors). Used both for
+// token scraping and anonymous session fetch, layered over writeBrowserHeaders' XHR defaults.
 func appPageHeaders() map[string]string {
 	return map[string]string{
 		"Accept":                    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
@@ -187,11 +191,11 @@ func appPageHeaders() map[string]string {
 	}
 }
 
-// fetchAppPage 抓 gemini.google.com/app 的 HTML。
-// 走跟主请求相同的出口：配了代理走 stdlib，没配走 tls-client，
-// 免得页面里取到的 token 和后续请求来自两个不同 IP。
-// cookie 传空串就是匿名抓（页面照样返回，只是没有登录态字段）。
-// authuser>0 抓 /u/N/app，页面里的 token 才是第 N 个号的。
+// fetchAppPage fetches the HTML of gemini.google.com/app.
+// Uses the same exit as the main request: stdlib when a proxy is configured, tls-client when not,
+// to avoid the token scraped from the page and the subsequent requests coming from two different IPs.
+// Passing an empty cookie string fetches anonymously (the page still returns, just without the signed-in fields).
+// authuser>0 fetches /u/N/app, so the page's token is the Nth account's.
 func fetchAppPage(cookie string, authuser int, proxyURL string) ([]byte, error) {
 	pageURL := geminiBase(authuser) + "/app"
 	headers := appPageHeaders()
@@ -246,7 +250,7 @@ func fetchAppPage(cookie string, authuser int, proxyURL string) ([]byte, error) 
 	return body, nil
 }
 
-// fetchAppTokens 抓 /app 取三个 token；带 cookie 却没有 SNlM0e = cookie 已失效被当成匿名，报错。
+// fetchAppTokens fetches /app for the three tokens; a cookie but no SNlM0e = the cookie expired and was treated as anonymous, so error.
 func fetchAppTokens(cookie string, authuser int, proxyURL string) (xsrfEntry, error) {
 	e, err := fetchPageTokens(cookie, authuser, proxyURL)
 	if err != nil {
@@ -277,32 +281,23 @@ func fetchPageTokens(cookie string, authuser int, proxyURL string) (xsrfEntry, e
 	return e, nil
 }
 
-// isXSRFError 判断上游 400 是不是 XSRF token 的问题。
-// 响应体形如：[["er",null,...,400,...,[{"48448350":["xsrf","<新token>",...]}]]]
+// isXSRFError decides whether an upstream 400 is an XSRF token problem.
+// Response body looks like: [["er",null,...,400,...,[{"48448350":["xsrf","<new token>",...]}]]]
 func isXSRFError(raw string) bool {
 	return strings.Contains(raw, `"xsrf"`)
 }
 
-// appPageStatusError 是抓 /app 拿到非 200 时的错误，带上重定向目标。
+// appPageStatusError is the error when fetching /app returns a non-200, carrying the redirect target.
 //
-// 两个 client 都不跟随重定向，所以 302 本身说明不了原因：跳 accounts.google.com
-// 是登录态没了，跳 www.google.com/sorry/ 是出口被 Google 拦，跟 cookie 无关。
-// 只留 host+path：/sorry 的 query 里有长串 continue/q 参数，进日志和面板没用。
-// 文本仍以 "fetch /app: HTTP <code>" 开头，按子串判 "HTTP 302" 的地方不受影响。
+// Neither client follows redirects, so a 302 by itself explains nothing: a jump to
+// accounts.google.com means the signed-in state is gone, a jump to www.google.com/sorry/ means the
+// exit was blocked by Google, unrelated to the cookie. Only host+path is kept: /sorry's query has
+// a long continue/q parameter, useless in logs and the panel. The text still starts with
+// "fetch /app: HTTP <code>", so places that check the substring "HTTP 302" are unaffected.
 type appPageStatusError struct {
-	Status   int
-	Location string // host+path，没有 Location 头时为空
-	// MissingOSID：跳的是登录页，且 cookie 里没有 OSID。2026-11-21 实测去掉 OSID
-	// 就 302 到 ServiceLogin?osid=1，带上就 200，所以这种组合直接点名缺 OSID。
-	MissingOSID bool
-}
-
-// appPageError 在 newAppPageStatusError 之上补 MissingOSID 判断（要看 cookie）。
-func appPageError(status int, location, cookie string) *appPageStatusError {
-	e := newAppPageStatusError(status, location)
-	e.MissingOSID = cookie != "" && strings.HasPrefix(e.Location, "accounts.google.com") &&
-		!hasCookieName(cookie, "OSID")
-	return e
+	Status      int
+	Location    string // host+path, empty when there is no Location header
+	MissingOSID bool   // redirected to the login page and the cookie had no OSID (see appPageError)
 }
 
 func newAppPageStatusError(status int, location string) *appPageStatusError {
@@ -317,9 +312,19 @@ func newAppPageStatusError(status int, location string) *appPageStatusError {
 	return e
 }
 
+// appPageError wraps newAppPageStatusError and adds the MissingOSID judgement (which needs the
+// cookie). Since ~2026-11-20 gemini.google.com requires the OSID cookie: without it /app 302s to
+// accounts.google.com/ServiceLogin and every account fails at once, regardless of exit IP.
+func appPageError(status int, location, cookie string) *appPageStatusError {
+	e := newAppPageStatusError(status, location)
+	e.MissingOSID = cookie != "" && strings.HasPrefix(e.Location, "accounts.google.com") &&
+		!hasCookieName(cookie, "OSID")
+	return e
+}
+
 func (e *appPageStatusError) Error() string {
 	if e.MissingOSID {
-		return fmt.Sprintf("fetch /app: HTTP %d -> %s (cookie 缺 OSID)", e.Status, e.Location)
+		return fmt.Sprintf("fetch /app: HTTP %d -> %s (cookie missing OSID)", e.Status, e.Location)
 	}
 	if e.Location != "" {
 		return fmt.Sprintf("fetch /app: HTTP %d -> %s", e.Status, e.Location)
