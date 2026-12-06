@@ -2,6 +2,20 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 4.38.0
+
+### Added
+
+- **Research instrumentation (PR #2).** Per-request telemetry, optional content and
+  caller logging, derived signals (`upstream_model_id`, `downgrade`, `refused`),
+  `--tls-keylog` wire capture, proxy credentials from `${ENV}` placeholders, and the
+  `scripts/` + `docs/SIGNALS.md` / `docs/DETECTION.md` tooling. Content and caller
+  logging are on by default for research deployments; both are toggles in Settings.
+- **HTTP Dump source IP badge.** The source is shown as a colour-coded chip — blue for
+  public, grey for private/loopback — with a **Filter source IP** box for reporting.
+  The value follows `trust_proxy` (default: TCP peer; `xff` / `cf` for trusted proxies)
+  and is carried only in the request context, never as an HTTP header or query field.
+
 ## 4.37.0
 
 ### Added

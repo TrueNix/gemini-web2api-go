@@ -977,9 +977,6 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 	setAuthUserHeaders(geminiHeaders, authUser)
 	geminiHeaders["x-goog-ext-525001261-jspb"] = modelHeader
 	geminiHeaders["x-goog-ext-525005358-jspb"] = sessionHeader
-	if mc.SourceIP != "" {
-		geminiHeaders[debugSourceIPHeader] = mc.SourceIP
-	}
 	var lastErr error
 	// The last HTTP status code obtained; 0 means it failed at the network layer with no response.
 	// Cookie health only recognizes 401/403; other statuses are not the cookie's fault, see
@@ -1044,7 +1041,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 			wcReq.Cookie = cookieStr
 			statusCode, raw, ttfb, setCookie, err = doWebChannelRequest(wcReq, proxyURL, lineCB)
 		} else {
-			statusCode, raw, ttfb, setCookie, err = doGeminiRequest(endpoint, body, geminiHeaders, proxyURL, lineCB)
+			statusCode, raw, ttfb, setCookie, err = doGeminiRequest(endpoint, body, geminiHeaders, proxyURL, mc.SourceIP, lineCB)
 		}
 		if len(setCookie) > 0 && cookieID > 0 {
 			if merged := mergeSetCookie(cookieStr, setCookie); merged != cookieStr {
@@ -1099,9 +1096,6 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 					setAuthUserHeaders(geminiHeaders, authUser)
 					geminiHeaders["x-goog-ext-525001261-jspb"] = modelHeader
 					geminiHeaders["x-goog-ext-525005358-jspb"] = sessionHeader
-					if mc.SourceIP != "" {
-						geminiHeaders[debugSourceIPHeader] = mc.SourceIP
-					}
 					attempt--
 					continue
 				}
@@ -1331,13 +1325,14 @@ func setAuthUserHeaders(h map[string]string, authuser int) {
 // sends them back. A client that keeps sending the old values is judged to be a stale session, and
 // in testing the account dies in an hour or two -- so these must be accepted and written back to
 // the account.
-func doGeminiRequest(endpoint, body string, headers map[string]string, proxyURL string,
+func doGeminiRequest(endpoint, body string, headers map[string]string, proxyURL, sourceIP string,
 	onLine func(string) error) (int, []byte, int64, []string, error) {
 	sendAt := time.Now()
 	idle := time.Duration(rtCfg().StreamIdleTimeoutSec) * time.Second
+	ctx := withSourceIP(context.Background(), sourceIP)
 	if proxyURL != "" {
 		// Use stdlib's http.ProxyURL, known to work over socks5/socks5h.
-		req, err := http.NewRequest("POST", endpoint, strings.NewReader(body))
+		req, err := http.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(body))
 		if err != nil {
 			return 0, nil, 0, nil, err
 		}
@@ -1359,7 +1354,7 @@ func doGeminiRequest(endpoint, body string, headers map[string]string, proxyURL 
 	}
 
 	// Direct → tls-client, preserving the real chrome146 TLS/HTTP2 fingerprint
-	req, err := fhttp.NewRequest("POST", endpoint, strings.NewReader(body))
+	req, err := fhttp.NewRequestWithContext(ctx, "POST", endpoint, strings.NewReader(body))
 	if err != nil {
 		return 0, nil, 0, nil, err
 	}

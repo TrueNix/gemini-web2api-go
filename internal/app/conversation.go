@@ -380,9 +380,6 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	setAuthUserHeaders(geminiHeaders, conv.authuser)
 	geminiHeaders["x-goog-ext-525001261-jspb"] = buildModelHeader(mc.HexID, mode, mc.thinkWire(), uuid.NewString())
 	geminiHeaders["x-goog-ext-525005358-jspb"] = fmt.Sprintf(`["%s",1]`, reqUUID)
-	if mc.SourceIP != "" {
-		geminiHeaders[debugSourceIPHeader] = mc.SourceIP
-	}
 
 	reqid := time.Now().UnixNano() % 1000000
 	endpoint := fmt.Sprintf(
@@ -426,7 +423,7 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	t0 := time.Now()
 	var lastErr error
 	for attempt := 0; attempt < rtCfg().RetryAttempts; attempt++ {
-		statusCode, raw, ttfb, setCookie, err := doGeminiRequest(endpoint, body, geminiHeaders, proxyURL, lineCB)
+		statusCode, raw, ttfb, setCookie, err := doGeminiRequest(endpoint, body, geminiHeaders, proxyURL, mc.SourceIP, lineCB)
 		if len(setCookie) > 0 && conv.cookie != "" {
 			if merged := mergeSetCookie(conv.cookie, setCookie); merged != conv.cookie {
 				conv.cookie = merged

@@ -227,9 +227,6 @@ func wcSend(ctx context.Context, method, u, body, cookie, proxyURL string) (*wcR
 	if cookie != "" {
 		headers["Cookie"] = cookie
 	}
-	if ip := sourceIPFromContext(ctx); ip != "" {
-		headers[debugSourceIPHeader] = ip
-	}
 	var rd io.Reader
 	if method == "POST" {
 		rd = strings.NewReader(body)

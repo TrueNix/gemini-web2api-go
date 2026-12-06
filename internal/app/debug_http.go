@@ -182,11 +182,7 @@ func (t *debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req == nil {
 		return t.base.RoundTrip(req)
 	}
-	// Read and remove the internal source-IP marker before anything is sent.
-	sourceIP := req.Header.Get(debugSourceIPHeader)
-	if sourceIP != "" {
-		req.Header.Del(debugSourceIPHeader)
-	}
+	sourceIP := sourceIPFromContext(req.Context())
 	if !debugHTTPActive() {
 		return t.base.RoundTrip(req)
 	}
@@ -204,10 +200,7 @@ func (c *debugTLSClient) Do(req *fhttp.Request) (*fhttp.Response, error) {
 	if req == nil {
 		return c.HttpClient.Do(req)
 	}
-	sourceIP := req.Header.Get(debugSourceIPHeader)
-	if sourceIP != "" {
-		req.Header.Del(debugSourceIPHeader)
-	}
+	sourceIP := sourceIPFromContext(req.Context())
 	if !debugHTTPActive() {
 		return c.HttpClient.Do(req)
 	}

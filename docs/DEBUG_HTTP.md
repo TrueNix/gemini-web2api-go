@@ -29,7 +29,9 @@ shown; for byte-exact wire capture, point a proxy slot at mitmproxy.
 
 1. Open `http://<host>:8083/admin` and sign in.
 2. Go to **HTTP Dump** in the sidebar.
-3. The table shows time, method, host, path, source IP, egress and body size.
+3. The table shows time, method, host, path, source IP, egress and body size. The source
+   is a badge: blue for a public address, grey for private/loopback. Use the **Filter
+   source IP** box to isolate one caller.
 4. Click **View / Copy** to open the raw request. Use the **Raw / URL-decoded** tabs to
    switch between the wire form and a readable form (percent escapes and `+` resolved);
    **Copy request** copies whichever view is displayed.
@@ -96,7 +98,9 @@ detail requests — `text`.
   peer is loopback or private (e.g. nginx on the same host);
 - `cf` — `CF-Connecting-IP` from Cloudflare.
 
-These values are used for display only, never for auth or rate limiting. Internal requests
+These values are used for display only, never for auth or rate limiting, and the source IP
+is carried in the request context — it is never added as an HTTP header, query parameter, or
+body field, so it cannot appear on the wire. Internal requests
 that are not tied to an API caller (for example the `/app` fetch used for the `bl` version)
 show `—`. The admin Chat page forwards the browser address to the local API; with
 `trust_proxy=xff` that forwarded value is what the dump shows.

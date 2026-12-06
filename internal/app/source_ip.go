@@ -5,11 +5,8 @@ import (
 	"net/http"
 )
 
-// debugSourceIPHeader is an internal marker: the request builders put the
-// originating client IP in this header, and the debug transports read it and
-// delete it before the request is sent. It never reaches Google.
-const debugSourceIPHeader = "X-Gw2a-Source-IP"
-
+// The source IP is carried in the request context, not in an HTTP header:
+// it exists only for the capture layer and cannot appear on the wire.
 type sourceIPKey struct{}
 
 func withSourceIP(ctx context.Context, ip string) context.Context {

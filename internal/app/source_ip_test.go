@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -40,7 +41,7 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
-func TestDebugTransportCapturesSourceIPAndStripsMarker(t *testing.T) {
+func TestDebugTransportCapturesSourceIPFromContext(t *testing.T) {
 	buf := withDebugGlobals(t, true, false, 0, nil)
 
 	var seen http.Header
@@ -49,20 +50,20 @@ func TestDebugTransportCapturesSourceIPAndStripsMarker(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
 	})}
 
-	req, _ := http.NewRequest(http.MethodPost, "https://gemini.google.com/app", strings.NewReader("x"))
-	req.Header.Set(debugSourceIPHeader, "203.0.113.9")
+	req, _ := http.NewRequestWithContext(withSourceIP(context.Background(), "203.0.113.9"),
+		http.MethodPost, "https://gemini.google.com/app", strings.NewReader("x"))
 	if _, err := tr.RoundTrip(req); err != nil {
 		t.Fatal(err)
 	}
-	if got := seen.Get(debugSourceIPHeader); got != "" {
-		t.Fatalf("marker header leaked upstream: %q", got)
+	if got := seen.Get("X-Gw2a-Source-IP"); got != "" {
+		t.Fatalf("source IP leaked into HTTP headers: %q", got)
 	}
 	items := debugHTTPRing.List(1, true)
 	if len(items) != 1 || items[0].SourceIP != "203.0.113.9" {
 		t.Fatalf("captured source IP = %+v", items)
 	}
-	if strings.Contains(items[0].Text, debugSourceIPHeader) {
-		t.Fatal("marker header leaked into dump text")
+	if strings.Contains(items[0].Text, "203.0.113.9") {
+		t.Fatal("source IP leaked into dump text")
 	}
 	if buf.Len() == 0 {
 		t.Fatal("expected a dump")
