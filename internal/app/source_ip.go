@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"net"
 	"net/http"
-	"strings"
 )
 
 // debugSourceIPHeader is an internal marker: the request builders put the
@@ -29,30 +27,15 @@ func sourceIPFromContext(ctx context.Context) string {
 	return ip
 }
 
-// clientIP returns the address that made the API request. X-Forwarded-For /
-// X-Real-IP are used when present so the dump remains useful behind nginx or
-// Cloudflare. These values are client-controlled and are only displayed in the
-// dump; they are not used for authentication or rate limiting.
+// clientIP returns the address that made the API request, using the same
+// trusted-proxy policy as the request log (see resolveClientIP in clientinfo.go):
+// TCP peer by default; X-Forwarded-For / X-Real-IP only when trust_proxy=xff and
+// the direct peer is loopback/private; CF-Connecting-IP when trust_proxy=cf.
 func clientIP(r *http.Request) string {
 	if r == nil {
 		return ""
 	}
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		first := xff
-		if i := strings.IndexByte(first, ','); i >= 0 {
-			first = first[:i]
-		}
-		if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
-			return ip.String()
-		}
-	}
-	if xr := strings.TrimSpace(r.Header.Get("X-Real-IP")); xr != "" {
-		if ip := net.ParseIP(xr); ip != nil {
-			return ip.String()
-		}
-	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
-		return host
-	}
-	return r.RemoteAddr
+	peer, _ := splitPeer(r.RemoteAddr)
+	ip, _ := resolveClientIP(r, peer, cfg.TrustProxy)
+	return ip
 }

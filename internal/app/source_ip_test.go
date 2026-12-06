@@ -11,17 +11,23 @@ import (
 func TestClientIP(t *testing.T) {
 	cases := []struct {
 		name       string
+		trust      string
 		remoteAddr string
 		headers    map[string]string
 		want       string
 	}{
-		{"remote only", "10.0.0.5:1234", nil, "10.0.0.5"},
-		{"xff first", "10.0.0.5:1234", map[string]string{"X-Forwarded-For": "1.2.3.4, 5.6.7.8"}, "1.2.3.4"},
-		{"x-real-ip", "10.0.0.5:1234", map[string]string{"X-Real-IP": "9.9.9.9"}, "9.9.9.9"},
-		{"invalid xff falls back", "10.0.0.5:1234", map[string]string{"X-Forwarded-For": "not-an-ip"}, "10.0.0.5"},
+		{"peer only", "", "10.0.0.5:1234", map[string]string{"X-Forwarded-For": "1.2.3.4"}, "10.0.0.5"},
+		{"xff rightmost from private peer", "xff", "10.0.0.5:1234", map[string]string{"X-Forwarded-For": "1.2.3.4, 5.6.7.8"}, "5.6.7.8"},
+		{"xff public peer ignored", "xff", "198.51.100.5:1234", map[string]string{"X-Forwarded-For": "1.2.3.4"}, "198.51.100.5"},
+		{"x-real-ip", "xff", "127.0.0.1:1234", map[string]string{"X-Real-IP": "9.9.9.9"}, "9.9.9.9"},
+		{"cf", "cf", "10.0.0.5:1234", map[string]string{"CF-Connecting-IP": "8.8.8.8"}, "8.8.8.8"},
+		{"invalid xff falls back", "xff", "10.0.0.5:1234", map[string]string{"X-Forwarded-For": "not-an-ip"}, "10.0.0.5"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			old := cfg.TrustProxy
+			cfg.TrustProxy = tc.trust
+			t.Cleanup(func() { cfg.TrustProxy = old })
 			r := httptest.NewRequest(http.MethodGet, "/", nil)
 			r.RemoteAddr = tc.remoteAddr
 			for k, v := range tc.headers {

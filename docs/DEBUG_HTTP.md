@@ -88,12 +88,18 @@ currently on). Individual items include `id`, `ts`, `time`, `transport` (`direct
 `method`, `url`, `host`, `source_ip`, `body_total`, `body_shown`, `redacted`, and — for
 detail requests — `text`.
 
-`source_ip` is the address that made the API request. `X-Forwarded-For` (first hop) and
-`X-Real-IP` are honoured when present, so the value stays useful behind nginx or Cloudflare;
-they are client-controlled and used for display only, never for auth or rate limiting.
-Internal requests that are not tied to an API caller (for example the `/app` fetch used for
-the `bl` version) show `—`. The admin Chat page forwards the browser address to the local
-API so its requests show the real source too.
+`source_ip` is the address that made the API request. It follows the deployment
+`trust_proxy` setting (config.json):
+
+- empty (default) — the TCP peer; forwarding headers are ignored, so a caller cannot spoof it;
+- `xff` — `X-Real-IP` / the rightmost `X-Forwarded-For` hop, accepted only when the direct
+  peer is loopback or private (e.g. nginx on the same host);
+- `cf` — `CF-Connecting-IP` from Cloudflare.
+
+These values are used for display only, never for auth or rate limiting. Internal requests
+that are not tied to an API caller (for example the `/app` fetch used for the `bl` version)
+show `—`. The admin Chat page forwards the browser address to the local API; with
+`trust_proxy=xff` that forwarded value is what the dump shows.
 
 ### Capture an automated request
 
