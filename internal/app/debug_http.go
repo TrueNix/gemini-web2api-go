@@ -59,6 +59,7 @@ type CapturedRequest struct {
 	BodyTotal int64  `json:"body_total"`
 	BodyShown int    `json:"body_shown"`
 	Redacted  bool   `json:"redacted"`
+	SourceIP  string `json:"source_ip,omitempty"`
 	Text      string `json:"text,omitempty"`
 }
 
@@ -178,10 +179,18 @@ type debugTransport struct {
 }
 
 func (t *debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !debugHTTPActive() || req == nil {
+	if req == nil {
 		return t.base.RoundTrip(req)
 	}
-	recordCapturedRequest(captureHTTPRequest(req, "proxy"))
+	// Read and remove the internal source-IP marker before anything is sent.
+	sourceIP := req.Header.Get(debugSourceIPHeader)
+	if sourceIP != "" {
+		req.Header.Del(debugSourceIPHeader)
+	}
+	if !debugHTTPActive() {
+		return t.base.RoundTrip(req)
+	}
+	recordCapturedRequest(captureHTTPRequest(req, "proxy", sourceIP))
 	return t.base.RoundTrip(req)
 }
 
@@ -192,10 +201,17 @@ type debugTLSClient struct {
 }
 
 func (c *debugTLSClient) Do(req *fhttp.Request) (*fhttp.Response, error) {
-	if !debugHTTPActive() || req == nil {
+	if req == nil {
 		return c.HttpClient.Do(req)
 	}
-	recordCapturedRequest(captureFHTTPRequest(req, "direct"))
+	sourceIP := req.Header.Get(debugSourceIPHeader)
+	if sourceIP != "" {
+		req.Header.Del(debugSourceIPHeader)
+	}
+	if !debugHTTPActive() {
+		return c.HttpClient.Do(req)
+	}
+	recordCapturedRequest(captureFHTTPRequest(req, "direct", sourceIP))
 	return c.HttpClient.Do(req)
 }
 
@@ -223,7 +239,7 @@ type dumpRequest struct {
 	hasBody       bool
 }
 
-func captureHTTPRequest(req *http.Request, transport string) CapturedRequest {
+func captureHTTPRequest(req *http.Request, transport string, sourceIP ...string) CapturedRequest {
 	preview, replay, total := captureBody(req.Body, req.ContentLength)
 	if replay != nil {
 		req.Body = replay
@@ -244,10 +260,10 @@ func captureHTTPRequest(req *http.Request, transport string) CapturedRequest {
 		header:        req.Header,
 		contentLength: req.ContentLength,
 		hasBody:       req.Body != nil,
-	}, preview, total, transport)
+	}, preview, total, transport, firstString(sourceIP))
 }
 
-func captureFHTTPRequest(req *fhttp.Request, transport string) CapturedRequest {
+func captureFHTTPRequest(req *fhttp.Request, transport string, sourceIP ...string) CapturedRequest {
 	preview, replay, total := captureBody(req.Body, req.ContentLength)
 	if replay != nil {
 		req.Body = replay
@@ -268,12 +284,19 @@ func captureFHTTPRequest(req *fhttp.Request, transport string) CapturedRequest {
 		header:        req.Header,
 		contentLength: req.ContentLength,
 		hasBody:       req.Body != nil,
-	}, preview, total, transport)
+	}, preview, total, transport, firstString(sourceIP))
+}
+
+func firstString(v []string) string {
+	if len(v) > 0 {
+		return v[0]
+	}
+	return ""
 }
 
 // buildCapturedRequest creates the panel entry and the copyable raw text. The body
 // preview was already read and reattached by captureBody; this only formats it.
-func buildCapturedRequest(r dumpRequest, preview []byte, total int64, transport string) CapturedRequest {
+func buildCapturedRequest(r dumpRequest, preview []byte, total int64, transport, sourceIP string) CapturedRequest {
 	id := debugHTTPSeq.Add(1)
 	now := time.Now()
 
@@ -319,6 +342,7 @@ func buildCapturedRequest(r dumpRequest, preview []byte, total int64, transport 
 		BodyTotal: total,
 		BodyShown: len(preview),
 		Redacted:  redacted,
+		SourceIP:  sourceIP,
 		Text:      b.String(),
 	}
 }

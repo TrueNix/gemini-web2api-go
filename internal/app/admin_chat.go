@@ -63,6 +63,11 @@ func handleAdminChat(w http.ResponseWriter, r *http.Request) {
 	if key := getAPIKey(); key != "" {
 		upstream.Header.Set("Authorization", "Bearer "+key)
 	}
+	// The local /v1 call would otherwise see 127.0.0.1 as its client. Forward the
+	// admin browser's address so HTTP Dump shows the real source.
+	if ip := clientIP(r); ip != "" {
+		upstream.Header.Set("X-Forwarded-For", ip)
+	}
 
 	resp, err := http.DefaultClient.Do(upstream)
 	if err != nil {

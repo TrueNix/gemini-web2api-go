@@ -70,6 +70,7 @@ type wcRequest struct {
 	Cookie   string
 	SAPISID  string
 	AuthUser int
+	SourceIP string
 }
 
 // wcStatusError 是服务端在下行帧里给的错误（{"__sm__":{"status":…}}）。
@@ -209,6 +210,9 @@ func wcSend(ctx context.Context, method, u, body, cookie, proxyURL string) (*wcR
 	}
 	if cookie != "" {
 		headers["Cookie"] = cookie
+	}
+	if ip := sourceIPFromContext(ctx); ip != "" {
+		headers[debugSourceIPHeader] = ip
 	}
 	var rd io.Reader
 	if method == "POST" {
@@ -418,6 +422,7 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	ctx = withSourceIP(ctx, r.SourceIP)
 
 	var setCookie []string
 	var setCookieMu sync.Mutex

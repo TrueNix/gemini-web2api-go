@@ -10,7 +10,7 @@ or unexpected model/tier decisions.
 | Area | Change |
 |---|---|
 | Capture | Both transports are wrapped: stdlib `http.RoundTripper` for proxied requests and `tls_client.HttpClient.Do` for direct requests. |
-| Storage | The latest **200** captures are kept in memory (cleared on restart). Each entry stores method, URL, host, transport, body size and the full raw text. |
+| Storage | The latest **200** captures are kept in memory (cleared on restart). Each entry stores method, URL, host, transport, source IP, body size and the full raw text. |
 | Admin page | New **HTTP Dump** page: list, detail modal with Raw / URL-decoded views, per-request copy, copy-all, clear buffer, auto-refresh, and a capture on/off toggle. |
 | API | `GET /admin/api/httpdump` (list), `?id=N` (detail), `?format=text&limit=N` (copy-all), `DELETE` (clear). |
 | CLI | `--debug-http`, `--debug-http-file`, `--debug-http-secrets`, `--debug-http-body`. |
@@ -29,7 +29,7 @@ shown; for byte-exact wire capture, point a proxy slot at mitmproxy.
 
 1. Open `http://<host>:8083/admin` and sign in.
 2. Go to **HTTP Dump** in the sidebar.
-3. The table shows time, method, host, path, egress and body size.
+3. The table shows time, method, host, path, source IP, egress and body size.
 4. Click **View / Copy** to open the raw request. Use the **Raw / URL-decoded** tabs to
    switch between the wire form and a readable form (percent escapes and `+` resolved);
    **Copy request** copies whichever view is displayed.
@@ -85,8 +85,15 @@ curl -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" \
 
 The list response contains `items`, `total`, `capacity` and `capture` (whether capture is
 currently on). Individual items include `id`, `ts`, `time`, `transport` (`direct`/`proxy`),
-`method`, `url`, `host`, `body_total`, `body_shown`, `redacted`, and — for detail requests —
-`text`.
+`method`, `url`, `host`, `source_ip`, `body_total`, `body_shown`, `redacted`, and — for
+detail requests — `text`.
+
+`source_ip` is the address that made the API request. `X-Forwarded-For` (first hop) and
+`X-Real-IP` are honoured when present, so the value stays useful behind nginx or Cloudflare;
+they are client-controlled and used for display only, never for auth or rate limiting.
+Internal requests that are not tied to an API caller (for example the `/app` fetch used for
+the `bl` version) show `—`. The admin Chat page forwards the browser address to the local
+API so its requests show the real source too.
 
 ### Capture an automated request
 

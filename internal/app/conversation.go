@@ -371,6 +371,9 @@ func streamGenerateConv(prompt string, mc ModelConfig, conv *convState,
 	setAuthUserHeaders(geminiHeaders, conv.authuser)
 	geminiHeaders["x-goog-ext-525001261-jspb"] = buildModelHeader(mc.HexID, mode, mc.thinkWire(), uuid.NewString())
 	geminiHeaders["x-goog-ext-525005358-jspb"] = fmt.Sprintf(`["%s",1]`, reqUUID)
+	if mc.SourceIP != "" {
+		geminiHeaders[debugSourceIPHeader] = mc.SourceIP
+	}
 
 	reqid := time.Now().UnixNano() % 1000000
 	endpoint := fmt.Sprintf(

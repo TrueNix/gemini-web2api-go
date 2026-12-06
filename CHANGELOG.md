@@ -2,6 +2,16 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 4.37.0
+
+### Added
+
+- **HTTP Dump: source IP per request.** Each captured request now records the address
+  that made the API call (with `X-Forwarded-For` / `X-Real-IP` honoured for display), shown
+  as a **Source IP** column and in the detail modal, and exposed as `source_ip` in
+  `/admin/api/httpdump`. The admin Chat page forwards its browser address so its requests
+  show the real source as well.
+
 ## 4.36.0
 
 ### Added

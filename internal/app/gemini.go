@@ -103,6 +103,9 @@ type ModelConfig struct {
 	// UpstreamAliases 仅用于已确认的上游改名：旧客户端名仍接受原显示名和新显示名。
 	// 显式请求新模型时不接受旧显示名，避免把尚未升级的账号当成新模型。
 	UpstreamAliases []string
+	// SourceIP is filled per API call with the originating client address. It is
+	// an internal display/debug value (HTTP Dump) and is never sent upstream.
+	SourceIP string
 	// AnonMode >0 时，匿名请求（没带 cookie）发这个 mode 而不是 Mode。匿名和登录态下同一个 mode
 	// 拿到的模型不一样（2026-11-30 实测）：匿名 mode 1 = 3.5 Flash-Lite；匿名 mode 6 = 网页的 Auto，
 	// 按问题自己挑（"hi there" 6/6 回 4 Hydrogen，"Remember the code word … Reply only OK" 6/6 回 3.5 Flash-Lite）。
@@ -914,6 +917,9 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 	setAuthUserHeaders(geminiHeaders, authUser)
 	geminiHeaders["x-goog-ext-525001261-jspb"] = modelHeader
 	geminiHeaders["x-goog-ext-525005358-jspb"] = sessionHeader
+	if mc.SourceIP != "" {
+		geminiHeaders[debugSourceIPHeader] = mc.SourceIP
+	}
 	var lastErr error
 	// 最后一次拿到的 HTTP 状态码，0 表示网络层就失败了没拿到响应。
 	// cookie 健康度只认 401/403，别的状态不算 cookie 的错，见 markCookieByStatus。
@@ -962,6 +968,7 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 		Inner: wcInnerWithoutPrompt(inner), Prompt: prompt,
 		HexID: mc.HexID, Mode: mode, Think: mc.thinkWire(),
 		Cookie: cookieStr, SAPISID: sapisid, AuthUser: authUser,
+		SourceIP: mc.SourceIP,
 	}
 	for attempt := 0; attempt < rtCfg().RetryAttempts; attempt++ {
 		var statusCode int
@@ -1024,6 +1031,9 @@ func streamGenerateOnce(prompt, latest string, mc ModelConfig, pending []pending
 					setAuthUserHeaders(geminiHeaders, authUser)
 					geminiHeaders["x-goog-ext-525001261-jspb"] = modelHeader
 					geminiHeaders["x-goog-ext-525005358-jspb"] = sessionHeader
+					if mc.SourceIP != "" {
+						geminiHeaders[debugSourceIPHeader] = mc.SourceIP
+					}
 					attempt--
 					continue
 				}

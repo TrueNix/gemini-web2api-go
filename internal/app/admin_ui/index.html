@@ -663,13 +663,13 @@ const pages = {
           <table>
             <colgroup>
               <col style="width:72px"><col style="width:64px"><col style="width:150px">
-              <col><col style="width:64px"><col style="width:80px"><col style="width:112px">
+              <col><col style="width:120px"><col style="width:64px"><col style="width:80px"><col style="width:112px">
             </colgroup>
             <thead><tr>
               <th class="nw">Time</th><th class="nw">Method</th><th class="nw">Host</th>
-              <th>Path</th><th class="nw">Egress</th><th class="nw">Body</th><th class="nw">Action</th>
+              <th>Path</th><th class="nw">Source IP</th><th class="nw">Egress</th><th class="nw">Body</th><th class="nw">Action</th>
             </tr></thead>
-            <tbody id="hdRows"><tr><td colspan="7" class="empty">Loading…</td></tr></tbody>
+            <tbody id="hdRows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -2145,7 +2145,7 @@ async function loadHTTPDumps(background = false) {
   try {
     data = await api('api/httpdump?limit=100');
   } catch (e) {
-    if (!background) tbody.innerHTML = `<tr><td colspan="7" class="empty">${escapeHtml(e.message)}</td></tr>`;
+    if (!background) tbody.innerHTML = `<tr><td colspan="8" class="empty">${escapeHtml(e.message)}</td></tr>`;
     return;
   }
   hdItems = data.items || [];
@@ -2168,10 +2168,11 @@ async function loadHTTPDumps(background = false) {
       <td class="nw"><span class="badge muted">${escapeHtml(c.method)}</span></td>
       <td class="nw truncate" title="${escapeHtml(c.host)}">${escapeHtml(c.host)}</td>
       <td class="truncate" title="${escapeHtml(c.url)}"><span class="pre">${escapeHtml(hdPath(c.url))}</span></td>
+      <td class="nw mono" title="${escapeHtml(c.source_ip || '')}">${escapeHtml(c.source_ip || '—')}</td>
       <td class="nw">${c.transport === 'proxy' ? 'proxy' : 'direct'}</td>
       <td class="num nw">${c.body_total > 0 ? fmt.num(c.body_total) + 'B' : '-'}</td>
       <td class="nw"><button class="btn muted" onclick="showHTTPDump(${c.id})">View / Copy</button></td>
-    </tr>`).join('') || `<tr><td colspan="7" class="empty">No requests captured yet${data.capture ? ' — send a prompt to generate one' : ' — enable debug_http in Settings'}</td></tr>`;
+    </tr>`).join('') || `<tr><td colspan="8" class="empty">No requests captured yet${data.capture ? ' — send a prompt to generate one' : ' — enable debug_http in Settings'}</td></tr>`;
 }
 
 function decodeHTTPDump(raw) {
@@ -2205,7 +2206,8 @@ async function showHTTPDump(id) {
   overlay.innerHTML = `
     <div class="modal" style="width:min(980px,94vw);max-height:90vh;display:flex;flex-direction:column" role="dialog" aria-modal="true">
       <h3 style="margin-bottom:4px">${escapeHtml(c.method)} ${escapeHtml(c.host)}</h3>
-      <div class="muted" style="font-size:12px;margin-bottom:10px;overflow-wrap:anywhere">${escapeHtml(c.url)}</div>
+      <div class="muted" style="font-size:12px;margin-bottom:4px;overflow-wrap:anywhere">${escapeHtml(c.url)}</div>
+      <div class="muted" style="font-size:11.5px;margin-bottom:10px">Source IP: <span class="mono">${escapeHtml(c.source_ip || '—')}</span>${c.transport ? ` · ${escapeHtml(c.transport)}` : ''}</div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap">
         <div class="dump-tabs">
           <button class="active" data-view="raw">Raw</button>

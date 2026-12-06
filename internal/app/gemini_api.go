@@ -506,6 +506,7 @@ func prepareGemini(w http.ResponseWriter, r *http.Request, model string) (*gemin
 		writeGeminiError(w, 400, err.Error())
 		return nil, false
 	}
+	modelCfg.SourceIP = clientIP(r)
 	check := map[string]interface{}{}
 	if n := req.GenerationConfig.CandidateCount; n > 1 {
 		check["n"] = float64(n)

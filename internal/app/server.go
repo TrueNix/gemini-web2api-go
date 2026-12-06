@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const Version = "4.36.0"
+const Version = "4.37.0"
 
 func writeJSON(w http.ResponseWriter, status int, data interface{}) {
 	body, _ := json.Marshal(data)
@@ -268,6 +268,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]interface{}{"error": map[string]string{"message": err.Error()}})
 		return
 	}
+	modelCfg.SourceIP = clientIP(r)
 
 	messagesRaw, _ := req["messages"].([]interface{})
 	var messages []map[string]interface{}
@@ -502,6 +503,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]interface{}{"error": map[string]string{"message": err.Error()}})
 		return
 	}
+	modelCfg.SourceIP = clientIP(r)
 
 	messages := responsesToMessages(req)
 
