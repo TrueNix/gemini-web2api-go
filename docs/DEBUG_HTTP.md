@@ -35,7 +35,9 @@ shown; for byte-exact wire capture, point a proxy slot at mitmproxy.
 4. Click **View / Copy** to open the raw request. Use the **Raw / URL-decoded** tabs to
    switch between the wire form and a readable form (percent escapes and `+` resolved);
    **Copy request** copies whichever view is displayed.
-5. **Copy all** copies the current buffer (up to 100 entries), **Clear buffer** empties it.
+5. **Export** downloads the latest 200 entries as **CSV**, **HTML**, or **raw** text. CSV
+   and HTML include both `source_ip` (caller) and `egress_ip` (public IP Google sees).
+   **Copy all** copies the current buffer (up to 100 entries); **Clear buffer** empties it.
 6. The **Capture** checkbox (and Settings → data & logs → *Debug: capture upstream requests*)
    toggles capture live; no restart.
 
@@ -80,10 +82,23 @@ curl -H "Authorization: Bearer $ADMIN_TOKEN" \
 curl -H "Authorization: Bearer $ADMIN_TOKEN" \
      "http://localhost:8083/admin/api/httpdump?format=text&limit=100"
 
+# export CSV / HTML / raw text (both IP columns are included)
+curl -H "Authorization: Bearer $ADMIN_TOKEN" \
+     "http://localhost:8083/admin/api/httpdump?format=csv&limit=200" -o dump.csv
+curl -H "Authorization: Bearer $ADMIN_TOKEN" \
+     "http://localhost:8083/admin/api/httpdump?format=html&limit=200" -o dump.html
+curl -H "Authorization: Bearer $ADMIN_TOKEN" \
+     "http://localhost:8083/admin/api/httpdump?format=raw&limit=200" -o dump.txt
+
 # clear the buffer
 curl -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" \
      "http://localhost:8083/admin/api/httpdump"
 ```
+
+Exports are generated server-side and stream the full raw text for every entry. The CSV is
+spreadsheet-formula-safe; the HTML report escapes the raw request and embeds it in a
+`<details>` block; the raw export prefixes each request with
+`source_ip (caller)` / `egress_ip (Google)` metadata without altering the request itself.
 
 The list response contains `items`, `total`, `capacity` and `capture` (whether capture is
 currently on). Individual items include `id`, `ts`, `time`, `transport` (`direct`/`proxy`),

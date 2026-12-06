@@ -11,6 +11,9 @@ import (
 //	GET /admin/api/httpdump?limit=100              list (no full text, lightweight)
 //	GET /admin/api/httpdump?id=42                  one detail record (with text, for view/copy)
 //	GET /admin/api/httpdump?format=text&limit=50   plain-text concatenation (copy all)
+//	GET /admin/api/httpdump?format=csv&limit=200   CSV download (caller + egress IP)
+//	GET /admin/api/httpdump?format=html&limit=200  self-contained HTML report
+//	GET /admin/api/httpdump?format=raw&limit=200   raw text with per-request metadata
 //	DELETE /admin/api/httpdump                     clear the in-memory buffer
 //
 // Credentials are redacted at capture time by default; --debug-http-secrets keeps them clear.
@@ -38,6 +41,12 @@ func handleAdminHTTPDump(w http.ResponseWriter, r *http.Request) {
 		}
 		if limit > debugHTTPRingCapacity {
 			limit = debugHTTPRingCapacity
+		}
+
+		switch r.URL.Query().Get("format") {
+		case "csv", "html", "raw":
+			writeHTTPDumpExport(w, r.URL.Query().Get("format"), debugHTTPRing.List(limit, true))
+			return
 		}
 
 		if r.URL.Query().Get("format") == "text" {

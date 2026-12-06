@@ -660,6 +660,12 @@ const pages = {
             </label>
             <button onclick="loadHTTPDumps()">Refresh</button>
             <input type="text" id="hdEgress" placeholder="Filter egress IP…" style="width:140px;padding:6px 10px;">
+            <select id="hdExport" title="Export format" style="padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--surface-hi);font-size:12px">
+              <option value="csv">CSV</option>
+              <option value="html">HTML</option>
+              <option value="raw">Raw</option>
+            </select>
+            <button class="btn muted" onclick="exportHTTPDumps()">Export</button>
             <button class="btn muted" onclick="copyAllHTTPDumps()">Copy all</button>
             <button class="btn muted" onclick="clearHTTPDumps()">Clear buffer</button>
           </span>
@@ -2282,6 +2288,31 @@ async function showHTTPDump(id) {
   overlay.onclick = (e) => { if (e.target === overlay) close(); };
   overlay.querySelector('[data-act=close]').onclick = close;
   overlay.querySelector('[data-act=copy]').onclick = () => copyText(currentText);
+}
+
+async function exportHTTPDumps() {
+  const sel = document.getElementById('hdExport');
+  const format = sel ? sel.value : 'csv';
+  try {
+    const res = await fetch(`api/httpdump?format=${encodeURIComponent(format)}&limit=200`,
+      { credentials: 'include' });
+    if (res.status === 401) { renderLogin(); return; }
+    if (!res.ok) { flash('Export failed: HTTP ' + res.status); return; }
+    const blob = await res.blob();
+    if (!blob.size) { flash('The buffer is empty'); return; }
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename="([^"]+)"/);
+    const fallback = `http-dump-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.${format === 'raw' ? 'txt' : format}`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = m ? m[1] : fallback;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (e) {
+    flash('Export failed: ' + e.message);
+  }
 }
 
 async function copyAllHTTPDumps() {

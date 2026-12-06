@@ -2,6 +2,16 @@
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## 4.39.0
+
+### Added
+
+- **HTTP Dump exports.** The GUI can download the latest 200 entries as **CSV**, a
+  self-contained **HTML** report, or **raw** text. CSV/HTML include both the caller
+  (`source_ip`) and the public address Google sees (`egress_ip`); raw exports prefix each
+  request with the same metadata without modifying the request block. CSV cells are
+  formula-safe and HTML is escaped.
+
 ## 4.38.0
 
 ### Added
