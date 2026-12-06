@@ -10,7 +10,7 @@ or unexpected model/tier decisions.
 | Area | Change |
 |---|---|
 | Capture | Both transports are wrapped: stdlib `http.RoundTripper` for proxied requests and `tls_client.HttpClient.Do` for direct requests. |
-| Storage | The latest **200** captures are kept in memory (cleared on restart). Each entry stores method, URL, host, transport, source IP, body size and the full raw text. |
+| Storage | The latest **200** captures are kept in memory (cleared on restart). Each entry stores method, URL, host, transport, egress IP, body size and the full raw text. |
 | Admin page | New **HTTP Dump** page: list, detail modal with Raw / URL-decoded views, per-request copy, copy-all, clear buffer, auto-refresh, and a capture on/off toggle. |
 | API | `GET /admin/api/httpdump` (list), `?id=N` (detail), `?format=text&limit=N` (copy-all), `DELETE` (clear). |
 | CLI | `--debug-http`, `--debug-http-file`, `--debug-http-secrets`, `--debug-http-body`. |
@@ -29,9 +29,9 @@ shown; for byte-exact wire capture, point a proxy slot at mitmproxy.
 
 1. Open `http://<host>:8083/admin` and sign in.
 2. Go to **HTTP Dump** in the sidebar.
-3. The table shows time, method, host, path, source IP, egress and body size. The source
-   is a badge: blue for a public address, grey for private/loopback. Use the **Filter
-   source IP** box to isolate one caller.
+3. The table shows time, method, host, path, **Egress IP**, transport and body size. The
+   egress IP is the public address Google sees (proxy exit or your NAT address), shown as
+   a badge; use the **Filter egress IP** box for reporting.
 4. Click **View / Copy** to open the raw request. Use the **Raw / URL-decoded** tabs to
    switch between the wire form and a readable form (percent escapes and `+` resolved);
    **Copy request** copies whichever view is displayed.
@@ -87,23 +87,26 @@ curl -X DELETE -H "Authorization: Bearer $ADMIN_TOKEN" \
 
 The list response contains `items`, `total`, `capacity` and `capture` (whether capture is
 currently on). Individual items include `id`, `ts`, `time`, `transport` (`direct`/`proxy`),
-`method`, `url`, `host`, `source_ip`, `body_total`, `body_shown`, `redacted`, and — for
-detail requests — `text`.
+`method`, `url`, `host`, `transport`, `source_ip`, `egress_ip`, `body_total`, `body_shown`,
+`redacted`, and — for detail requests — `text`.
 
-`source_ip` is the address that made the API request. It follows the deployment
-`trust_proxy` setting (config.json):
+`egress_ip` is the address **Google sees** for that request:
 
-- empty (default) — the TCP peer; forwarding headers are ignored, so a caller cannot spoof it;
-- `xff` — `X-Real-IP` / the rightmost `X-Forwarded-For` hop, accepted only when the direct
-  peer is loopback or private (e.g. nginx on the same host);
-- `cf` — `CF-Connecting-IP` from Cloudflare.
+- proxied request — the proxy's public exit IP; until it is resolved, the proxy hostname;
+- direct request — the host's public NAT address; `—` until the background probe succeeds.
 
-These values are used for display only, never for auth or rate limiting, and the source IP
-is carried in the request context — it is never added as an HTTP header, query parameter, or
-body field, so it cannot appear on the wire. Internal requests
-that are not tied to an API caller (for example the `/app` fetch used for the `bl` version)
-show `—`. The admin Chat page forwards the browser address to the local API; with
-`trust_proxy=xff` that forwarded value is what the dump shows.
+It is discovered by querying `https://api.ipify.org` (falling back to
+`https://api64.ipify.org`) through the same direct/proxy path, cached for 5 minutes, and
+refreshed in the background at startup and every 5 minutes. The capture path only reads the
+cache, so requests never wait on the probe. If the probe service is unreachable, the value
+stays `—` (direct) or the proxy hostname (proxied).
+
+`source_ip` is the separate caller address of the API request, kept for the request log. It
+follows `trust_proxy` (config.json): `""` = TCP peer, `xff` = trusted X-Real-IP / rightmost
+X-Forwarded-For from a private/loopback peer, `cf` = CF-Connecting-IP. The caller IP is
+carried only in the request context — never in an HTTP header, query parameter, or body —
+so it cannot appear on the wire. The HTTP Dump table displays the egress IP, not the caller
+IP, because the question it answers is "which address reached Google".
 
 ### Capture an automated request
 

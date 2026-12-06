@@ -121,6 +121,7 @@ func Run() {
 		rtMu.Unlock()
 	}
 	loadProxies()
+	startEgressProbe()
 	seedProxiesFromConfig() // --proxy / legacy static proxy merged into the proxy pool
 	seedCookiesFromConfig() // --cookie-file / legacy single cookie merged into the cookie pool
 	resolvedAPIKey := initAPIKey(*apiKey)

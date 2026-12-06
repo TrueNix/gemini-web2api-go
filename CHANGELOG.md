@@ -11,10 +11,10 @@ This project follows [Semantic Versioning](https://semver.org/).
   `--tls-keylog` wire capture, proxy credentials from `${ENV}` placeholders, and the
   `scripts/` + `docs/SIGNALS.md` / `docs/DETECTION.md` tooling. Content and caller
   logging are on by default for research deployments; both are toggles in Settings.
-- **HTTP Dump source IP badge.** The source is shown as a colour-coded chip — blue for
-  public, grey for private/loopback — with a **Filter source IP** box for reporting.
-  The value follows `trust_proxy` (default: TCP peer; `xff` / `cf` for trusted proxies)
-  and is carried only in the request context, never as an HTTP header or query field.
+- **HTTP Dump egress-IP badge.** The table shows the public address Google sees for each
+  request (proxy exit or the host's NAT address) as a colour-coded chip, with a **Filter
+  egress IP** box for reporting. The value is resolved in the background through the same
+  direct/proxy path, cached for 5 minutes, and never added to the HTTP request itself.
 
 ## 4.37.0
 

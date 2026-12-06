@@ -659,7 +659,7 @@ const pages = {
               <input type="checkbox" id="hdAuto" checked> Auto refresh (2s)
             </label>
             <button onclick="loadHTTPDumps()">Refresh</button>
-            <input type="text" id="hdSource" placeholder="Filter source IP…" style="width:140px;padding:6px 10px;">
+            <input type="text" id="hdEgress" placeholder="Filter egress IP…" style="width:140px;padding:6px 10px;">
             <button class="btn muted" onclick="copyAllHTTPDumps()">Copy all</button>
             <button class="btn muted" onclick="clearHTTPDumps()">Clear buffer</button>
           </span>
@@ -676,7 +676,7 @@ const pages = {
             </colgroup>
             <thead><tr>
               <th class="nw">Time</th><th class="nw">Method</th><th class="nw">Host</th>
-              <th>Path</th><th class="nw">Source IP</th><th class="nw">Egress</th><th class="nw">Body</th><th class="nw">Action</th>
+              <th>Path</th><th class="nw">Egress IP</th><th class="nw">Transport</th><th class="nw">Body</th><th class="nw">Action</th>
             </tr></thead>
             <tbody id="hdRows"><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
           </table>
@@ -2002,8 +2002,8 @@ async function switchPage(name, force = false) {
     await loadReqs();
   }
   if (name === 'httpdump') {
-    const hdSource = document.getElementById('hdSource');
-    if (hdSource) hdSource.oninput = () => loadHTTPDumps();
+    const hdEgress = document.getElementById('hdEgress');
+    if (hdEgress) hdEgress.oninput = () => loadHTTPDumps();
     await loadHTTPDumps();
     if (window.hdTimer) clearInterval(window.hdTimer);
     window.hdTimer = setInterval(() => {
@@ -2161,11 +2161,11 @@ function ipKind(ip) {
   return 'public';
 }
 
-function srcBadge(ip) {
+function srcBadge(ip, label = 'egress') {
   if (!ip) return '<span class="muted">—</span>';
   const kind = ipKind(ip);
-  const label = kind === 'local' ? 'private / loopback' : 'public';
-  return `<span class="src-badge ${kind}" title="${escapeHtml(ip)} (${label})"><i></i>${escapeHtml(ip)}</span>`;
+  const what = kind === 'local' ? 'private / loopback' : 'public';
+  return `<span class="src-badge ${kind}" title="${escapeHtml(ip)} — ${label} (${what})"><i></i>${escapeHtml(ip)}</span>`;
 }
 
 async function loadHTTPDumps(background = false) {
@@ -2192,19 +2192,19 @@ async function loadHTTPDumps(background = false) {
         ${redacted ? ' · <span class="badge warn">Cookie / Authorization redacted</span>' : ''}</span>
       <span class="muted">Open a row to view and copy the raw request</span>`;
   }
-  const filter = (document.getElementById('hdSource')?.value || '').trim();
-  const shown = filter ? hdItems.filter(c => (c.source_ip || '').includes(filter)) : hdItems;
+  const filter = (document.getElementById('hdEgress')?.value || '').trim();
+  const shown = filter ? hdItems.filter(c => (c.egress_ip || '').includes(filter)) : hdItems;
   tbody.innerHTML = shown.map(c => `
     <tr>
       <td class="nw muted">${escapeHtml(c.time)}</td>
       <td class="nw"><span class="badge muted">${escapeHtml(c.method)}</span></td>
       <td class="nw truncate" title="${escapeHtml(c.host)}">${escapeHtml(c.host)}</td>
       <td class="truncate" title="${escapeHtml(c.url)}"><span class="pre">${escapeHtml(hdPath(c.url))}</span></td>
-      <td class="nw">${srcBadge(c.source_ip)}</td>
+      <td class="nw">${srcBadge(c.egress_ip, 'egress')}</td>
       <td class="nw">${c.transport === 'proxy' ? 'proxy' : 'direct'}</td>
       <td class="num nw">${c.body_total > 0 ? fmt.num(c.body_total) + 'B' : '-'}</td>
       <td class="nw"><button class="btn muted" onclick="showHTTPDump(${c.id})">View / Copy</button></td>
-    </tr>`).join('') || `<tr><td colspan="8" class="empty">${filter ? 'No captured request matches that source IP.' : `No requests captured yet${data.capture ? ' — send a prompt to generate one' : ' — enable debug_http in Settings'}`}</td></tr>`;
+    </tr>`).join('') || `<tr><td colspan="8" class="empty">${filter ? 'No captured request matches that egress IP.' : `No requests captured yet${data.capture ? ' — send a prompt to generate one' : ' — enable debug_http in Settings'}`}</td></tr>`;
 }
 
 function decodeHTTPDump(raw) {
@@ -2239,7 +2239,7 @@ async function showHTTPDump(id) {
     <div class="modal" style="width:min(980px,94vw);max-height:90vh;display:flex;flex-direction:column" role="dialog" aria-modal="true">
       <h3 style="margin-bottom:4px">${escapeHtml(c.method)} ${escapeHtml(c.host)}</h3>
       <div class="muted" style="font-size:12px;margin-bottom:4px;overflow-wrap:anywhere">${escapeHtml(c.url)}</div>
-      <div class="muted" style="font-size:11.5px;margin-bottom:10px">Source IP: ${srcBadge(c.source_ip)}${c.transport ? ` · ${escapeHtml(c.transport)}` : ''}</div>
+      <div class="muted" style="font-size:11.5px;margin-bottom:10px">Egress IP (what Google sees): ${srcBadge(c.egress_ip, 'egress')}${c.transport ? ` · ${escapeHtml(c.transport)}` : ''}</div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap">
         <div class="dump-tabs">
           <button class="active" data-view="raw">Raw</button>

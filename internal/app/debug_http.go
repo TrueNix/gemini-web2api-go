@@ -60,6 +60,7 @@ type CapturedRequest struct {
 	BodyShown int    `json:"body_shown"`
 	Redacted  bool   `json:"redacted"`
 	SourceIP  string `json:"source_ip,omitempty"`
+	EgressIP  string `json:"egress_ip,omitempty"`
 	Text      string `json:"text,omitempty"`
 }
 
@@ -175,7 +176,8 @@ func recordCapturedRequest(c CapturedRequest) {
 
 // debugTransport wraps stdlib's RoundTripper (the proxied path).
 type debugTransport struct {
-	base http.RoundTripper
+	base     http.RoundTripper
+	proxyURL string
 }
 
 func (t *debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -186,7 +188,9 @@ func (t *debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !debugHTTPActive() {
 		return t.base.RoundTrip(req)
 	}
-	recordCapturedRequest(captureHTTPRequest(req, "proxy", sourceIP))
+	c := captureHTTPRequest(req, "proxy", sourceIP)
+	c.EgressIP = egressDisplay(t.proxyURL)
+	recordCapturedRequest(c)
 	return t.base.RoundTrip(req)
 }
 
@@ -204,7 +208,9 @@ func (c *debugTLSClient) Do(req *fhttp.Request) (*fhttp.Response, error) {
 	if !debugHTTPActive() {
 		return c.HttpClient.Do(req)
 	}
-	recordCapturedRequest(captureFHTTPRequest(req, "direct", sourceIP))
+	cr := captureFHTTPRequest(req, "direct", sourceIP)
+	cr.EgressIP = egressDisplay("")
+	recordCapturedRequest(cr)
 	return c.HttpClient.Do(req)
 }
 

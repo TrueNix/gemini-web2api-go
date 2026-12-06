@@ -172,7 +172,7 @@ func getStdlibClient(proxyURL string) *http.Client {
 	}
 	c := &http.Client{
 		Timeout:   time.Duration(timeout) * time.Second,
-		Transport: &debugTransport{base: t},
+		Transport: &debugTransport{base: t, proxyURL: proxyURL},
 		// Same as tls-client: do not auto-follow redirects (a 302 is a diagnostic signal)
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
