@@ -108,6 +108,7 @@ func setAPIKey(k string) error {
 // anything not recognized gets a blanket 401).
 func requireAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		r = withRequestTrace(r) // joins the requests row to its upstream HTTP dumps
 		key := getAPIKey()
 		if key == "" {
 			next(w, r)

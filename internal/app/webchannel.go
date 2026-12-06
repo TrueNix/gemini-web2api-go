@@ -81,6 +81,7 @@ type wcRequest struct {
 	SAPISID  string
 	AuthUser int
 	SourceIP string
+	TraceID  string
 }
 
 // wcStatusError is the error the server gives in a downstream frame ({"__sm__":{"status":…}}).
@@ -441,7 +442,7 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	ctx = withSourceIP(ctx, r.SourceIP)
+	ctx = withTrace(withSourceIP(ctx, r.SourceIP), r.TraceID)
 
 	var setCookie []string
 	var setCookieMu sync.Mutex

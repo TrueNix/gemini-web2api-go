@@ -249,6 +249,7 @@ func recordRequest(endpoint, model, prompt, response string, res *StreamResult, 
 		}
 	}
 	if ci != nil {
+		r.TraceID = ci.TraceID
 		r.ClientIP = ci.IP
 		r.ClientPort = ci.Port
 		r.ClientUA = ci.UserAgent
@@ -300,6 +301,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	modelCfg.SourceIP = clientIP(r)
+	modelCfg.TraceID = traceFromContext(r.Context())
 
 	messagesRaw, _ := req["messages"].([]interface{})
 	var messages []map[string]interface{}
@@ -545,6 +547,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	modelCfg.SourceIP = clientIP(r)
+	modelCfg.TraceID = traceFromContext(r.Context())
 
 	messages := responsesToMessages(req)
 

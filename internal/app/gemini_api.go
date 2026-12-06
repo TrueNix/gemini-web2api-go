@@ -511,6 +511,7 @@ func prepareGemini(w http.ResponseWriter, r *http.Request, model string) (*gemin
 		return nil, false
 	}
 	modelCfg.SourceIP = clientIP(r)
+	modelCfg.TraceID = traceFromContext(r.Context())
 	check := map[string]interface{}{}
 	if n := req.GenerationConfig.CandidateCount; n > 1 {
 		check["n"] = float64(n)

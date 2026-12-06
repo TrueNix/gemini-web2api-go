@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -661,8 +662,9 @@ func handleAdminConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, 200, map[string]interface{}{
-			"config": rtCfg(),
-			"models": modelNamesSorted(),
+			"config":  rtCfg(),
+			"models":  modelNamesSorted(),
+			"catalog": modelCatalog(),
 			// Deploy-time config, read-only display; changing these requires editing docker-compose.yml and restarting
 			"deploy": map[string]interface{}{
 				"host":        cfg.Host,
@@ -688,6 +690,97 @@ func handleAdminConfig(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, 405, map[string]string{"error": "method not allowed"})
 	}
+}
+
+// CatalogModel is one entry of the panel's full model dropdown. Unlike "models"
+// (only what is usable right now), the catalog lists every non-retired model,
+// grouped and ordered newest-generation-last, so login-only models (4 Hydrogen /
+// Neon / Carbon, thinking variants, media) are visible even with an anonymous
+// pool; Available says whether a request for it would be accepted right now
+// (resolveModel rejects the others with an explicit "needs a cookie" error).
+type CatalogModel struct {
+	ID         string `json:"id"`
+	Group      string `json:"group"`
+	Upstream   string `json:"upstream,omitempty"`
+	Desc       string `json:"desc,omitempty"`
+	NeedsLogin bool   `json:"needs_login"`
+	Available  bool   `json:"available"`
+}
+
+// Dropdown group order: current generation first, then variants, then the rest.
+var catalogGroups = []string{"Gemini 3.6+", "Gemini 4", "Thinking", "Media & tools", "Older & aliases"}
+
+var catalogVersionRe = regexp.MustCompile(`^gemini-(\d+(?:\.\d+)?)`)
+
+// catalogRank orders the Gemini 4 family by capability (Hydrogen < Neon < Carbon),
+// with Argon (the old name for Carbon) right after Carbon.
+func catalogRank(id string) int {
+	for i, k := range []string{"hydrogen", "neon", "carbon", "argon"} {
+		if strings.Contains(id, k) {
+			return i
+		}
+	}
+	return 0
+}
+
+func catalogVersion(id string) float64 {
+	m := catalogVersionRe.FindStringSubmatch(id)
+	if m == nil {
+		return 0
+	}
+	v, _ := strconv.ParseFloat(m[1], 64)
+	return v
+}
+
+func catalogGroup(id string, mc ModelConfig) string {
+	ver := catalogVersion(id)
+	switch {
+	case mc.Tool > 0:
+		return "Media & tools"
+	case strings.HasPrefix(mc.Desc, "alias of") || ver < 3.6:
+		return "Older & aliases"
+	case mc.Thinking || mc.ThinkWire > 0:
+		return "Thinking"
+	case ver >= 4:
+		return "Gemini 4"
+	default:
+		return "Gemini 3.6+"
+	}
+}
+
+func modelCatalog() []CatalogModel {
+	avail := availableModels()
+	var out []CatalogModel
+	for id, mc := range Models {
+		if mc.Retired != "" {
+			continue
+		}
+		_, ok := avail[id]
+		out = append(out, CatalogModel{ID: id, Group: catalogGroup(id, mc), Upstream: mc.Upstream,
+			Desc: mc.Desc, NeedsLogin: modelNeedsLogin(mc), Available: ok})
+	}
+	gi := func(g string) int {
+		for i, x := range catalogGroups {
+			if x == g {
+				return i
+			}
+		}
+		return len(catalogGroups)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if gi(a.Group) != gi(b.Group) {
+			return gi(a.Group) < gi(b.Group)
+		}
+		if va, vb := catalogVersion(a.ID), catalogVersion(b.ID); va != vb {
+			return va < vb
+		}
+		if ra, rb := catalogRank(a.ID), catalogRank(b.ID); ra != rb {
+			return ra < rb
+		}
+		return a.ID < b.ID
+	})
+	return out
 }
 
 func modelNamesSorted() []string {

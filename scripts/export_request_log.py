@@ -17,6 +17,10 @@ Idempotent: it rewrites the whole data region (A2:Z{N+1}) from the DB each run, 
 re-running after a backfill or more traffic just refreshes the mirror. Needs
 SIGNALS_SHEET_ID + GOOGLE_APPLICATION_CREDENTIALS (see .env.example).
 
+trace_id / http_calls join each request to its captured upstream HTTP calls in the
+GW-New-Log tab (scripts/export_http_dumps.py); they are empty for rows recorded
+before the HTTP dump was persisted.
+
 Usage:
     python3 scripts/export_request_log.py            # full sync
     python3 scripts/export_request_log.py --dry-run  # report counts, write nothing
@@ -46,7 +50,7 @@ HEADER = [
     "output_tokens", "prompt_chars", "response_chars", "proxy_name",
     "account_label", "client_ip", "client_ua", "sdk_lang", "sdk_version",
     "sdk_runtime", "prompt_body", "response_body", "reasoning_body",
-    "downgrade", "refused",
+    "downgrade", "refused", "trace_id", "http_calls",
 ]
 CHUNK = 1000  # rows per values().update call (smaller: body cells make rows heavy)
 
@@ -111,16 +115,29 @@ def sdk_fields(headers_json):
     )
 
 
+def http_call_counts(con):
+    """trace_id -> number of captured upstream HTTP calls (http_dump_log), if the table exists."""
+    from export_http_dumps import research_table
+    table = research_table(con)
+    if not table:
+        return {}
+    return dict(con.execute(
+        f"SELECT trace_id, COUNT(*) FROM {table} WHERE trace_id IS NOT NULL GROUP BY trace_id").fetchall())
+
+
 def fetch_rows(db_path):
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     con.row_factory = sqlite3.Row
+    calls = http_call_counts(con)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(requests)")}
+    trace_col = "trace_id" if "trace_id" in cols else "NULL AS trace_id"
     cur = con.execute(
         """SELECT id, ts, endpoint, model, upstream_model, upstream_model_id,
                   status, error, stream, ttfb_ms, total_ms, prompt_tokens,
                   output_tokens, prompt_chars, response_chars, proxy_name,
                   account_label, client_ip, client_ua, client_headers,
                   prompt_body, response_body, reasoning_body,
-                  downgrade, refused
+                  downgrade, refused, """ + trace_col + """
              FROM requests ORDER BY id"""
     )
     out = []
@@ -140,6 +157,7 @@ def fetch_rows(db_path):
             lang, ver, runtime,
             clip(r["prompt_body"]), clip(visible), clip(reasoning),
             r["downgrade"] or "", r["refused"],
+            r["trace_id"] or "", calls.get(r["trace_id"], "") if r["trace_id"] else "",
         ])
     con.close()
     return out

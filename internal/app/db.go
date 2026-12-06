@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -59,7 +60,8 @@ CREATE TABLE IF NOT EXISTS requests (
     client_headers  TEXT,
     upstream_model_id TEXT,
     downgrade       TEXT,
-    refused         INTEGER NOT NULL DEFAULT 0
+    refused         INTEGER NOT NULL DEFAULT 0,
+    trace_id        TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_requests_ts ON requests(ts);
 CREATE INDEX IF NOT EXISTS idx_requests_proxy ON requests(proxy_id);
@@ -146,6 +148,34 @@ CREATE TABLE IF NOT EXISTS accounts (
     authuser      INTEGER NOT NULL DEFAULT 0      -- browser multi-account index (/u/N); 0 = default account
 );
 CREATE INDEX IF NOT EXISTS idx_accounts_pick ON accounts(status, last_used_at);
+
+-- Full history of upstream HTTP requests captured by the HTTP dump (debug_http), one
+-- row per call to Google, for research / the GW-New-Log sheet export. Unlike
+-- http_dumps (the panel's 200-entry cache, cleared by "Clear buffer") it is never
+-- trimmed except by retention_days. trace_id joins them to requests.trace_id (one prompt -> several calls).
+-- headers are always stored (credentials redacted); body / body_decoded (the decoded
+-- prompt payload) / text (the full raw dump) are only stored when log_content is on,
+-- and source_ip (the caller) only when log_client is on. Detail rows expire with retention_days, like requests.
+CREATE TABLE IF NOT EXISTS http_dump_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts_ms       INTEGER NOT NULL,
+    trace_id    TEXT,
+    transport   TEXT NOT NULL,
+    method      TEXT NOT NULL,
+    url         TEXT NOT NULL,
+    host        TEXT,
+    source_ip   TEXT,
+    egress_ip   TEXT,
+    body_total  INTEGER NOT NULL DEFAULT 0,
+    body_shown  INTEGER NOT NULL DEFAULT 0,
+    redacted    INTEGER NOT NULL DEFAULT 0,
+    headers     TEXT,
+    body        TEXT,
+    body_decoded TEXT,
+    text        TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_http_dump_log_ts ON http_dump_log(ts_ms);
+CREATE INDEX IF NOT EXISTS idx_http_dump_log_trace ON http_dump_log(trace_id);
 `
 
 func getDB() *dbx {
@@ -175,6 +205,20 @@ func getDB() *dbx {
 		conn.SetMaxOpenConns(8)
 		conn.SetMaxIdleConns(4)
 		conn.SetConnMaxLifetime(0)
+		// An earlier build of this fork created its research history as "http_dumps" (column
+		// ts_ms). Upstream now uses that name for the panel cache, so move ours to
+		// http_dump_log before the schema runs (lossless rename; no-op otherwise).
+		if curDialect == dialectSQLite {
+			var n int
+			_ = conn.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('http_dumps') WHERE name='ts_ms'`).Scan(&n)
+			if n > 0 {
+				_, _ = conn.Exec(`DROP INDEX IF EXISTS idx_http_dumps_ts`)
+				_, _ = conn.Exec(`DROP INDEX IF EXISTS idx_http_dumps_trace`)
+				if _, err := conn.Exec(`ALTER TABLE http_dumps RENAME TO http_dump_log`); err == nil {
+					logf("[db] migrated research http_dumps -> http_dump_log")
+				}
+			}
+		}
 		// mysql/pg drivers do not accept multi-statement Exec; run each statement individually per dialect.
 		for _, stmt := range schemaStatements(curDialect) {
 			if _, err := conn.Exec(stmt); err != nil {
@@ -206,10 +250,12 @@ func getDB() *dbx {
 			"prompt_body TEXT", "response_body TEXT", "reasoning_body TEXT",
 			"client_ip TEXT", "client_port INTEGER", "client_ua TEXT", "client_headers TEXT",
 			"upstream_model_id TEXT", "downgrade TEXT", "refused INTEGER NOT NULL DEFAULT 0",
+			"trace_id TEXT",
 		} {
 			_, _ = conn.Exec(`ALTER TABLE requests ADD COLUMN ` + col)
 		}
 		_, _ = conn.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_client_ip ON requests(client_ip)`)
+		_, _ = conn.Exec(`CREATE INDEX IF NOT EXISTS idx_requests_trace ON requests(trace_id)`)
 		// authuser column must be added for all three DB backends: a missing column causes the
 		// full account SELECT to fail and empties the cookie pool. Errors are ignored (column already exists).
 		_, _ = conn.Exec(`ALTER TABLE accounts ADD COLUMN authuser INTEGER NOT NULL DEFAULT 0`)
@@ -252,6 +298,7 @@ type RequestRow struct {
 	UpstreamModelID string `json:"upstream_model_id,omitempty"` // 16-hex model build id from the response frame
 	Downgrade       string `json:"downgrade,omitempty"`         // "" unknown | "ok" | "rename" | "downgrade"
 	Refused         int    `json:"refused,omitempty"`           // 1 if the response looks like a model refusal
+	TraceID         string `json:"trace_id,omitempty"`          // joins this row to its http_dumps rows
 }
 
 // nullIfEmpty stores "" and 0 as SQL NULL so optional logging columns stay NULL when off.
@@ -270,17 +317,74 @@ func insertRequest(r *RequestRow) {
          prompt_chars, response_chars, prompt_tokens, output_tokens,
          endpoint, stream, prompt_body, response_body, reasoning_body,
          client_ip, client_port, client_ua, client_headers,
-         upstream_model_id, downgrade, refused)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         upstream_model_id, downgrade, refused, trace_id)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		r.TS, r.Model, r.UpstreamModel, r.ProxyID, r.ProxyName, r.AccountID, r.AccountLabel,
 		r.Status, r.Error, r.TTFBMs, r.TotalMs,
 		r.PromptChars, r.ResponseChars, r.PromptTokens, r.OutputTokens,
 		r.Endpoint, r.Stream,
 		nullIfEmpty(r.PromptBody), nullIfEmpty(r.ResponseBody), nullIfEmpty(r.ReasoningBody),
 		nullIfEmpty(r.ClientIP), nullIfEmpty(r.ClientPort), nullIfEmpty(r.ClientUA), nullIfEmpty(r.ClientHeaders),
-		nullIfEmpty(r.UpstreamModelID), nullIfEmpty(r.Downgrade), r.Refused)
+		nullIfEmpty(r.UpstreamModelID), nullIfEmpty(r.Downgrade), r.Refused, nullIfEmpty(r.TraceID))
 	if err != nil {
 		logf("[db] insert request failed: %v", err)
+	}
+}
+
+// formTokenRe matches the per-session XSRF token Gemini sends as the `at` form field
+// (SNlM0e). Like cookie values it is a live credential, so it is masked before a dump
+// is persisted (and therefore before it can reach the sheet export).
+var formTokenRe = regexp.MustCompile(`(^|[&\s])at=[^&\s]*`)
+
+func redactFormTokens(s string) string {
+	return formTokenRe.ReplaceAllString(s, "${1}at=<redacted>")
+}
+
+// redactDumpHeaders re-masks credential headers in a raw dump. Captures taken with
+// --debug-http-secrets carry real cookie/authorization values; the research history
+// (and so the sheet) must never hold them.
+func redactDumpHeaders(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		name, val, ok := strings.Cut(l, ": ")
+		if !ok || !sensitiveHeaders[strings.ToLower(strings.TrimSpace(name))] {
+			continue
+		}
+		lines[i] = name + ": " + redactHeader(strings.TrimSpace(name), strings.TrimRight(val, "\r"), false)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// insertHTTPDumpLog appends one captured upstream request to the research history. The dump text (which
+// carries a body preview, i.e. prompt content) is only stored when log_content is on.
+func insertHTTPDumpLog(c CapturedRequest) {
+	c.Text = redactDumpHeaders(c.Text)     // always masked here, even with --debug-http-secrets
+	headers, body := splitDumpText(c.Text) // same split as the GUI CSV export
+	text, decoded := "", ""
+	if rtCfg().LogContent {
+		body = redactFormTokens(body)
+		text, decoded = redactFormTokens(c.Text), decodeDumpBody(body)
+	} else {
+		body = ""
+	}
+	sourceIP := c.SourceIP // the caller's address: same log_client gate as requests.client_ip
+	if !rtCfg().LogClient {
+		sourceIP = ""
+	}
+	redacted := 0
+	if c.Redacted {
+		redacted = 1
+	}
+	_, err := getDB().Exec(`INSERT INTO http_dump_log
+        (ts_ms, trace_id, transport, method, url, host, source_ip, egress_ip,
+         body_total, body_shown, redacted, headers, body, body_decoded, text)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		c.TS, nullIfEmpty(c.TraceID), c.Transport, c.Method, c.URL, nullIfEmpty(c.Host),
+		nullIfEmpty(sourceIP), nullIfEmpty(c.EgressIP),
+		c.BodyTotal, c.BodyShown, redacted,
+		nullIfEmpty(headers), nullIfEmpty(body), nullIfEmpty(decoded), nullIfEmpty(text))
+	if err != nil {
+		logf("[db] insert http dump log failed: %v", err)
 	}
 }
 

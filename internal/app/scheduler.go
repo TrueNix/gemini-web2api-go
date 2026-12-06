@@ -266,5 +266,6 @@ func retentionSweep() {
 	if n > 0 {
 		logf("[retention] purged %d old request rows", n)
 	}
+	_, _ = getDB().Exec(`DELETE FROM http_dump_log WHERE ts_ms < ?`, cutoff*1000)
 	_, _ = getDB().Exec(`DELETE FROM sessions WHERE expires_at < ?`, time.Now().Unix())
 }

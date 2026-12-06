@@ -50,3 +50,13 @@ wire-signals:
 
 wire-signals-dry:
 	python3 scripts/extract_wire_signals.py --dry-run
+
+.PHONY: http-dumps http-dumps-dry
+
+# Captured upstream HTTP requests (http_dump_log table) -> GW-New-Log tab, append-only
+# by dump id; request_id joins each call to its GW-Request-Log row via trace_id.
+http-dumps:
+	python3 scripts/export_http_dumps.py
+
+http-dumps-dry:
+	python3 scripts/export_http_dumps.py --dry-run
