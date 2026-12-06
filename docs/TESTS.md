@@ -2,7 +2,7 @@
 
 Generated from the Go test suite (`internal/app/*_test.go`) by `scripts/gen_test_docs.py`; regeneratable.
 
-Total tests: 264
+Total tests: 270
 
 ## Cookie & proxy seeding
 
@@ -33,7 +33,7 @@ Total tests: 264
 | 18 | TestXSRFErrBlamesCookie | cookie_guard_test.go | xsrfErrBlamesCookie counts only cookie-caused failures (401/403/login-302/'no SNlM0e') and excludes /sorry-302, 429/502, EOF, and network errors. |
 | 19 | TestAppPageStatusErrorText | cookie_guard_test.go | The app-page status error renders the exact 'fetch /app: HTTP <code>[ -> host/path]' text relied on by downstream substring matching. |
 | 20 | TestExplainCookieFailureSorry | cookie_guard_test.go | A /sorry 302 is explained as upstream rate-limiting (try another proxy), while a login 302 is explained as an invalid cookie. |
-| 21 | TestAppPageErrorMissingOSID | cookie_guard_test.go | TODO: describe |
+| 21 | TestAppPageErrorMissingOSID | cookie_guard_test.go | A login 302 for a cookie lacking OSID is flagged MissingOSID, blamed on the cookie, and explained as needing a re-export from a gemini.google.com page; OSID present, __Secure-OSID only, /sorry redirects and anonymous requests are handled correctly. |
 | 22 | TestAccountAuthUser | cookie_guard_test.go | An account's authuser index defaults to 0, is settable/readable, and out-of-range values (<0 or >maxAuthUser) are rejected leaving the prior value intact. |
 
 ## Cookie refresh
@@ -51,7 +51,7 @@ Total tests: 264
 | # | Test | File | What it verifies |
 |---|---|---|---|
 | 28 | TestNormalizeCookieForms | cookie_parse_test.go | normalizeCookie passes raw strings through and assembles JSON templates into a canonical cookie string regardless of key order, skipping blanks and appending extra fields sorted by name. |
-| 29 | TestNormalizeCookieExportArrays | cookie_parse_test.go | TODO: describe |
+| 29 | TestNormalizeCookieExportArrays | cookie_parse_test.go | Browser-extension cookie arrays and Playwright storageState JSON are normalized into a cookie string that keeps only Google cookies, drops empty values, and lets the more specific gemini.google.com OSID win; empty or non-Google arrays are rejected. |
 | 30 | TestAccountAddRejectsBlankTemplate | cookie_parse_test.go | A JSON template with all-empty values is rejected (criterion is a non-empty SAPISID value, not mere presence of the field name). |
 | 31 | TestAccountAddAcceptsTemplate | cookie_parse_test.go | A filled JSON template enters the pool stored as the assembled raw cookie string with an extractable SAPISID. |
 | 32 | TestCookiePairsWithoutSpaces | cookie_parse_test.go | SAPISID extraction and cookie-name counting work for cookie strings without spaces or with newlines, splitting values only at the first '='. |
@@ -82,7 +82,7 @@ Total tests: 264
 | 47 | TestMin1PSIDTSInterval | rotate_test.go | The minimum 1PSIDTS rotation interval is at least 60s to avoid 429s. |
 | 48 | TestRotateRetryAfter | rotate_test.go | rotateRetryAfter takes the wait seconds from identity.hfcr, falling back to the default interval when absent or out of range. |
 | 49 | TestSIDCCBackoff | rotate_test.go | SIDCC backoff is zero for a fresh account, set for ~the given duration after a 429, and cleared once the deadline passes. |
-| 50 | TestRotateErrIsAuth | rotate_test.go | TODO: describe |
+| 50 | TestRotateErrIsAuth | rotate_test.go | Only RotateCookies 401/403 failures count as auth errors; 429 throttling, keep-alive rate limiting, network errors and nil do not. |
 
 ## Upstream Gemini protocol
 
@@ -96,7 +96,7 @@ Total tests: 264
 | 56 | TestExtractUpstreamModel | gemini_test.go | The upstream self-reported model name is extracted fully (including suffixes) from a normal frame and returns empty for a rejected response. |
 | 57 | TestProHiddenWithoutCookie | gemini_test.go | Login-only models (3.8 Flash, thinking variants) are hidden without a cookie with an actionable error, and exposed/resolvable once a cookie is present; unknown models still report 'unknown model'. |
 | 58 | TestRetiredModels | gemini_test.go | Retired models (3.1 Pro) never appear in the list with or without a cookie and resolve to a retirement error naming the replacement. |
-| 59 | TestPro31IsNeonAlias | gemini_test.go | TODO: describe |
+| 59 | TestPro31IsNeonAlias | gemini_test.go | gemini-3.1-pro and its thinking variant are listed and resolve to the same upstream mode as gemini-4-neon. |
 | 60 | TestReplaceRetiredDefault | gemini_test.go | A retired default model is replaced with the fallback default while other RuntimeConfig fields are untouched. |
 | 61 | TestModelNeedsLogin | gemini_test.go | modelNeedsLogin is pinned per model (only plaintext non-thinking 3.6/3.5-lite are anonymous) and agrees with availableModels' no-cookie exclusion set. |
 | 62 | TestCookieHealthView | gemini_test.go | cookieAcctView derives panel health: fail_count>0 = dead, manually disabled with no failures = disabled, never-succeeded = unknown, otherwise ok. |
@@ -104,10 +104,10 @@ Total tests: 264
 | 64 | TestAnonFirstEligible | gemini_test.go | anon-first is always off when the switch is off; when on, only plaintext no-attachment non-thinking anonymous-capable requests go anonymous. |
 | 65 | TestClassifyError | gemini_test.go | classifyError buckets error strings into actionable categories (upstream_rejected, rate_limited_local, blocked_sorry, upstream_429/http_error, bad_request, network). |
 | 66 | TestFailureReplyInLine | gemini_test.go | A truthy inner[31] marks an upstream error-boilerplate reply, and a short inner array doesn't go out of bounds. |
-| 67 | TestAnonWireMode | gemini_test.go | TODO: describe |
-| 68 | TestDeltaTrackerAutoLinkRewriteNoTruncation | gemini_test.go | TODO: describe |
-| 69 | TestStripCiteMarkers | gemini_test.go | TODO: describe |
-| 70 | TestDeltaTrackerHoldsPartialCite | gemini_test.go | TODO: describe |
+| 67 | TestAnonWireMode | gemini_test.go | Each model uses the correct upstream wire mode for anonymous versus signed-in requests. |
+| 68 | TestDeltaTrackerAutoLinkRewriteNoTruncation | gemini_test.go | The streaming delta tracker holds back half-written URLs that Gemini later rewrites into markdown links, so the streamed output matches the final text without truncation, and a genuine rewrite of already-sent text is flagged as diverged. |
+| 69 | TestStripCiteMarkers | gemini_test.go | Gemini [cite_start], [cite_end] and [cite: N] markers are stripped from reply text but left intact inside code blocks. |
+| 70 | TestDeltaTrackerHoldsPartialCite | gemini_test.go | The streaming delta tracker holds a partially received [cite...] marker until it can be stripped, so no citation fragments leak into the stream. |
 
 ## Native Gemini API (/v1beta)
 
@@ -156,8 +156,8 @@ Total tests: 264
 |---|---|---|---|
 | 92 | TestBrowserHeadersProfileSwitch | client_test.go | applyChromeHeaders sets Chrome UA + Sec-CH-UA for chrome_146, swaps to Firefox UA and wipes Sec-CH-UA headers for firefox_147, and maps the 'zen' profile to Firefox. |
 | 93 | TestFirefoxFingerprintToggle | client_test.go | The experimental Firefox-fingerprint toggle overrides impersonate: off keeps Chrome, on forces Firefox across both effectiveImpersonate and the header layer. |
-| 94 | TestFetchSite | client_test.go | TODO: describe |
-| 95 | TestChromeVersionFollowsProfile | client_test.go | TODO: describe |
+| 94 | TestFetchSite | client_test.go | Sec-Fetch-Site is computed as same-origin, same-site or cross-site per target host (case-insensitive, no lookalike-domain matches), and download links are sent as cross-site. |
+| 95 | TestChromeVersionFollowsProfile | client_test.go | The User-Agent and Sec-CH-UA Chrome version follow the configured impersonation profile, falling back to 146 for unknown or empty profiles. |
 
 ## Client timeout
 
@@ -194,9 +194,9 @@ Total tests: 264
 | 104 | TestToolFenceGateMatchesParse | toolgate_test.go | The gate's streamed output plus parseToolCalls' final text reassemble into the same body (streaming / non-streaming agreement). |
 | 105 | TestToolCallWithFencedArgs | toolgate_test.go | ``` inside tool-call arguments doesn't truncate the call; full arguments parse, no half-JSON leaks, and streamed output matches the final body. |
 | 106 | TestToolFenceGateUnclosed | toolgate_test.go | An unclosed fence is held back during streaming and refilled by remainingOf at end-of-stream so no content is lost. |
-| 107 | TestToolFenceGateBrokenFenceTail | toolgate_test.go | TODO: describe |
-| 108 | TestToolCallFencedArgsNeedsRepair | toolgate_test.go | TODO: describe |
-| 109 | TestToolCallFencedArgsUnparseable | toolgate_test.go | TODO: describe |
+| 107 | TestToolFenceGateBrokenFenceTail | toolgate_test.go | A tool_call fence with unparseable JSON yields no call, is removed from the final text, and streamed output plus the tail still equals the final text. |
+| 108 | TestToolCallFencedArgsNeedsRepair | toolgate_test.go | A tool call whose string argument contains its own ``` fence (e.g. mermaid) is repaired and parsed correctly, and the arguments never leak into the streamed text. |
+| 109 | TestToolCallFencedArgsUnparseable | toolgate_test.go | An unparseable fenced tool call with nested fences is dropped from the text and parseToolCallsDiag reports a drop reason. |
 | 110 | TestPartialPrefixLen | toolgate_test.go | partialPrefixLen returns the length of a trailing partial fence match, cutting only on ASCII boundaries (never splitting a multibyte char). |
 | 111 | TestParseToolCallsArgsShapes | toolgate_test.go | parseToolCalls shapes missing/null/renamed/flattened/double-encoded arguments into a JSON object (never 'null') and discards a name-less fence. |
 | 112 | TestParseToolCallsOnlyBadFenceIsEmpty | toolgate_test.go | A reply that is only an unparseable fence returns empty body and no calls (treated as failure, not 200 + content:null). |
@@ -212,8 +212,8 @@ Total tests: 264
 | 117 | TestReadBodyStopsOnCallbackError | strict_model_test.go | readBody stops immediately on a callback error and does not invoke the callback for later lines. |
 | 118 | TestModelDowngraded | strict_model_test.go | modelDowngraded accepts the upstream Argon/Carbon and Flash/Hydrogen renames as same-tier but flags genuine downgrades, breaking the name prefix on a word boundary. |
 | 119 | TestEveryChatModelHasUpstream | strict_model_test.go | Every non-media model registers an Upstream so strict_model doesn't silently fail for it. |
-| 120 | TestModelDowngradedIgnoresMediaBackend | strict_model_test.go | TODO: describe |
-| 121 | TestReportedMediaTool | strict_model_test.go | TODO: describe |
+| 120 | TestModelDowngradedIgnoresMediaBackend | strict_model_test.go | Media backends (Nano Banana, Lyria) reported as the upstream model are not treated as a downgrade and do not abort strict mode, while Flash-Lite still is. |
+| 121 | TestReportedMediaTool | strict_model_test.go | Upstream model names are mapped to the right media tool (Nano Banana to image, Lyria to music), with text models and near-miss names mapping to none. |
 
 ## Video input handling
 
@@ -309,7 +309,7 @@ Total tests: 264
 | # | Test | File | What it verifies |
 |---|---|---|---|
 | 156 | TestTemporaryChatEligible | temporary_chat_test.go | temporaryChatEligible is true only when temporary_chat is on and multi_turn is off (multi-turn always suppresses it). |
-| 157 | TestTemporaryChatForSkipsHistoryTools | temporary_chat_test.go | TODO: describe |
+| 157 | TestTemporaryChatForSkipsHistoryTools | temporary_chat_test.go | With temporary chat on, plain text and image requests use a temporary chat while video and music (which need history) do not; with it off, nothing does. |
 
 ## Web search
 
@@ -334,106 +334,112 @@ Total tests: 264
 | 164 | TestRenderUIMarkupCarouselWithoutVideos | ui_markup_test.go | A carousel whose video can't be matched to data drops the whole block, leaving no blank-line pile. |
 | 165 | TestVideosInLine | ui_markup_test.go | videosInLine extracts YouTube video (title/url/channel) entries from the nested response line structure. |
 | 166 | TestStripImagePlaceholders | ui_markup_test.go | stripImagePlaceholders removes image-generation placeholder links anywhere, emits no half-link while streaming (each step a prefix), and leaves plain links untouched. |
-| 167 | TestRenderUIMarkupSteps | ui_markup_test.go | TODO: describe |
+| 167 | TestRenderUIMarkupSteps | ui_markup_test.go | <Steps>/<Step> UI markup renders identically to <Sequence> markup, leaving no raw <Step tags in the output. |
 
 ## Other
 
 | # | Test | File | What it verifies |
 |---|---|---|---|
-| 168 | TestAdminChatBridgesLocalAPI | admin_chat_test.go | TODO: describe |
-| 169 | TestAdminChatStreams | admin_chat_test.go | TODO: describe |
-| 170 | TestAdminChatRejectsEmptyMessages | admin_chat_test.go | TODO: describe |
-| 171 | TestNormalizeCAPEMAndDER | ca_test.go | TODO: describe |
-| 172 | TestNormalizeCARejectsGarbage | ca_test.go | TODO: describe |
-| 173 | TestApplyCAPoolAndStatus | ca_test.go | TODO: describe |
-| 174 | TestStdlibClientUsesCustomCA | ca_test.go | TODO: describe |
-| 175 | TestExtractUpstreamModelID | content_signals_test.go | TODO: describe |
-| 176 | TestClassifyDowngrade | content_signals_test.go | TODO: describe |
-| 177 | TestLooksRefused | content_signals_test.go | TODO: describe |
-| 178 | TestInsertRequestStoresDerivedSignals | content_signals_test.go | TODO: describe |
-| 179 | TestCanonicalMessagesTracksToolIdentity | conversation_test.go | TODO: describe |
-| 180 | TestCanonicalMessagesTracksToolResultAssociation | conversation_test.go | TODO: describe |
-| 181 | TestCanonicalMessagesDoesNotConfuseMessageBoundaries | conversation_test.go | TODO: describe |
-| 182 | TestCanonicalMessagesNormalizesOnlyToolArguments | conversation_test.go | TODO: describe |
-| 183 | TestCanonicalMessagesCoalescesAssistantReplay | conversation_test.go | TODO: describe |
-| 184 | TestConversationScopeSeparatesModelToolsAndRequests | conversation_test.go | TODO: describe |
-| 185 | TestConversationTakeSelectsLongestProperPrefixAndCopiesState | conversation_test.go | TODO: describe |
-| 186 | TestConversationTakeRejectsExpiredState | conversation_test.go | TODO: describe |
-| 187 | TestConversationTakeHasOneConcurrentOwner | conversation_test.go | TODO: describe |
-| 188 | TestCallGeminiConvSendsAllNewToolAndUserMessages | conversation_test.go | TODO: describe |
-| 189 | TestCallGeminiConvPlainChatAndConsumedHeads | conversation_test.go | TODO: describe |
-| 190 | TestCallGeminiConvChangedHistoryOrScopeStartsFresh | conversation_test.go | TODO: describe |
-| 191 | TestCallGeminiConvFailedContinuationIsNotReused | conversation_test.go | TODO: describe |
-| 192 | TestCallGeminiConvEmptyContinuationIsNotReused | conversation_test.go | TODO: describe |
-| 193 | TestGeminiConversationFingerprintNormalizesOptionalWireIDs | conversation_test.go | TODO: describe |
-| 194 | TestGeminiConversationFingerprintKeepsExplicitResultAssociation | conversation_test.go | TODO: describe |
-| 195 | TestCallGeminiConvSwitchesAccountWhenXSRFFails | conversation_test.go | TODO: describe |
-| 196 | TestCallGeminiConvAllAccountsUnusable | conversation_test.go | TODO: describe |
-| 197 | TestCallGeminiConvAppendsUnrequestedMedia | conversation_test.go | TODO: describe |
-| 198 | TestParseConvIDsCandidateInWrappedPayload | conversation_test.go | TODO: describe |
-| 199 | TestAccountSync | cookie_sync_test.go | TODO: describe |
-| 200 | TestHandleAdminCookieSync | cookie_sync_test.go | TODO: describe |
-| 201 | TestDumpHTTPRequestRedactsAndKeepsAllHeadersAndBody | debug_http_test.go | TODO: describe |
-| 202 | TestDumpHTTPRequestSecretsFlagRevealsValues | debug_http_test.go | TODO: describe |
-| 203 | TestDumpHTTPRequestBodyTruncation | debug_http_test.go | TODO: describe |
-| 204 | TestDumpHTTPRequestHeadersOnlyWhenBodyLimitZero | debug_http_test.go | TODO: describe |
-| 205 | TestDebugTransportForwardsAndDumps | debug_http_test.go | TODO: describe |
-| 206 | TestDebugTransportLiveToggle | debug_http_test.go | TODO: describe |
-| 207 | TestCaptureStoresRawTextInRing | debug_http_test.go | TODO: describe |
-| 208 | TestRingCapacityKeepsNewest | debug_http_test.go | TODO: describe |
-| 209 | TestCaptureDoesNotRequireConsoleOutput | debug_http_test.go | TODO: describe |
-| 210 | TestAdminHTTPDumpAPI | debug_http_test.go | TODO: describe |
-| 211 | TestDebugTLSClientDumpsAndForwards | debug_http_test.go | TODO: describe |
-| 212 | TestDebugDisabledStillForwards | debug_http_test.go | TODO: describe |
-| 213 | TestGetTLSClientCacheKeepsDumpWrapper | debug_http_test.go | TODO: describe |
-| 214 | TestSetupDebugHTTPWritesFile | debug_http_test.go | TODO: describe |
-| 215 | TestNativeDocumentPair | file_input_test.go | TODO: describe |
-| 216 | TestResponsesPreservesNativeDocumentsAndMedia | file_input_test.go | TODO: describe |
-| 217 | TestNativeDocumentValidation | file_input_test.go | TODO: describe |
-| 218 | TestNativeBinaryAndTextFormatsPreserveBytes | file_input_test.go | TODO: describe |
-| 219 | TestMixedAttachmentLimits | file_input_test.go | TODO: describe |
-| 220 | TestChatInputAudio | file_input_test.go | TODO: describe |
-| 221 | TestGeminiGenerateContentBinaryFile | file_input_test.go | TODO: describe |
-| 222 | TestReadAPIBodyLimit | file_input_test.go | TODO: describe |
-| 223 | TestGeminiHandlerContinuesToolHistoryWithoutCallIDs | gemini_conversation_test.go | TODO: describe |
-| 224 | TestReadBodyWithIdle_Fires | idle_timeout_test.go | TODO: describe |
-| 225 | TestReadBodyWithIdle_NoFalseTrip | idle_timeout_test.go | TODO: describe |
-| 226 | TestReadBodyWithIdle_Disabled | idle_timeout_test.go | TODO: describe |
-| 227 | TestIdleTimeoutRetrySemantics | idle_timeout_test.go | TODO: describe |
-| 228 | TestTLSKeyLogKeepsClientHello | keylog_test.go | TODO: describe |
-| 229 | TestTLSKeyLogWiring | keylog_test.go | TODO: describe |
-| 230 | TestLogRingBuffer_AddAndCapacity | logger_test.go | TODO: describe |
-| 231 | TestLogRingBuffer_MetaParsing | logger_test.go | TODO: describe |
-| 232 | TestLogRingBuffer_Filtering | logger_test.go | TODO: describe |
-| 233 | TestHandleAdminLogs_JSONAndText | logger_test.go | TODO: describe |
-| 234 | TestLogRingBuffer_TailClampsToCapacity | logger_test.go | TODO: describe |
-| 235 | TestMediaReplyImage | media_reply_test.go | TODO: describe |
-| 236 | TestMediaReplyMusicNoArtifactStillErrors | media_reply_test.go | TODO: describe |
-| 237 | TestImageGenStarted | media_reply_test.go | TODO: describe |
-| 238 | TestApplyNoHangSlots | nohang_test.go | TODO: describe |
-| 239 | TestExhaustedQuotaReset | quota_reset_test.go | TODO: describe |
-| 240 | TestMarkDowngradedUsesQuotaReset | quota_reset_test.go | TODO: describe |
-| 241 | TestResponsesInputStandaloneFunctionCalls | responses_input_test.go | TODO: describe |
-| 242 | TestResponsesInputAssistantReplayGrouping | responses_input_test.go | TODO: describe |
-| 243 | TestResponsesInputToolNamesAndExtraMessages | responses_input_test.go | TODO: describe |
-| 244 | TestResponsesInputStringAndExplicitToolName | responses_input_test.go | TODO: describe |
-| 245 | TestResponsesHandlerToolReplayContinuesConversation | responses_input_test.go | TODO: describe |
-| 246 | TestResponsesRequestNamespaceIsolation | responses_input_test.go | TODO: describe |
-| 247 | TestRequestTimeoutBounds | runtime_test.go | TODO: describe |
-| 248 | TestStrictBindingKeepsBoundProxy | strict_proxy_binding_test.go | TODO: describe |
-| 249 | TestNonStrictBindingFallsBackToOtherProxy | strict_proxy_binding_test.go | TODO: describe |
-| 250 | TestStrictBoundElsewhere | strict_proxy_binding_test.go | TODO: describe |
-| 251 | TestStrictBindingSwitchesAccountNotProxy | strict_proxy_binding_test.go | TODO: describe |
-| 252 | TestPatchAccountProxyID | strict_proxy_binding_test.go | TODO: describe |
-| 253 | TestParseTierPayload | tier_test.go | TODO: describe |
-| 254 | TestAccountTierCachesAndRetries | tier_test.go | TODO: describe |
-| 255 | TestParseToolCallsRepairsCommonJSONSlips | tool_repair_test.go | TODO: describe |
-| 256 | TestParseToolCallsKeepsCiteInsideString | tool_repair_test.go | TODO: describe |
-| 257 | TestParseToolCallsRepairStillRejectsBroken | tool_repair_test.go | TODO: describe |
-| 258 | TestRepairToolJSONLeavesValidJSONUnchanged | tool_repair_test.go | TODO: describe |
-| 259 | TestParseToolCallsDiagReportsDropReason | tool_repair_test.go | TODO: describe |
-| 260 | TestResumableUploadPreservesMIMEAndBytes | upload_mime_test.go | TODO: describe |
-| 261 | TestUploadWithoutLegacyXSRF | upload_tokens_test.go | TODO: describe |
-| 262 | TestUploadRefreshesIncompleteLegacyCache | upload_tokens_test.go | TODO: describe |
-| 263 | TestUploadParameterErrors | upload_tokens_test.go | TODO: describe |
-| 264 | TestGetXSRFRefreshAhead | xsrf_refresh_test.go | TODO: describe |
+| 168 | TestAdminChatBridgesLocalAPI | admin_chat_test.go | The admin chat endpoint proxies a non-streaming request to the local OpenAI-compatible API and returns its response. |
+| 169 | TestAdminChatStreams | admin_chat_test.go | The admin chat endpoint relays a streaming request as text/event-stream, including the [DONE] terminator. |
+| 170 | TestAdminChatRejectsEmptyMessages | admin_chat_test.go | The admin chat endpoint rejects a request with an empty messages array with HTTP 400. |
+| 171 | TestNormalizeCAPEMAndDER | ca_test.go | A custom CA certificate is accepted in both PEM and DER form and normalized to the same certificate. |
+| 172 | TestNormalizeCARejectsGarbage | ca_test.go | Input that is not a certificate is rejected as a custom CA. |
+| 173 | TestApplyCAPoolAndStatus | ca_test.go | Applying a custom CA installs a versioned cert pool and reports loaded status with subject, SHA-256 and expiry. |
+| 174 | TestStdlibClientUsesCustomCA | ca_test.go | After a custom CA is applied, the stdlib HTTP client's transport trusts it via RootCAs. |
+| 175 | TestExtractUpstreamModelID | content_signals_test.go | The upstream model ID hash is extracted from the raw Gemini response, and an empty string is returned when no model frame is present. |
+| 176 | TestClassifyDowngrade | content_signals_test.go | Upstream self-reported models are classified as ok, rename (known alias) or downgrade, with unknown when there is no report or the model is unknown. |
+| 177 | TestLooksRefused | content_signals_test.go | Common refusal phrasings are detected as refusals while normal answers and empty text are not. |
+| 178 | TestInsertRequestStoresDerivedSignals | content_signals_test.go | Derived signals (upstream model ID, downgrade class, refused flag) are stored on the request row and read back unchanged. |
+| 179 | TestCanonicalMessagesTracksToolIdentity | conversation_test.go | Tool-call histories that differ in call ID, function name or arguments produce different conversation fingerprints. |
+| 180 | TestCanonicalMessagesTracksToolResultAssociation | conversation_test.go | Tool results with the same content but a different tool name or tool_call_id produce different conversation fingerprints. |
+| 181 | TestCanonicalMessagesDoesNotConfuseMessageBoundaries | conversation_test.go | Message text containing the internal separator characters cannot collide with a different multi-message history. |
+| 182 | TestCanonicalMessagesNormalizesOnlyToolArguments | conversation_test.go | Conversation fingerprints ignore JSON formatting and key order in tool arguments only, keep plain-text whitespace significant, and preserve large-integer precision. |
+| 183 | TestCanonicalMessagesCoalescesAssistantReplay | conversation_test.go | Assistant text and tool calls sent as one message or as separate items in either order produce the same conversation fingerprint. |
+| 184 | TestConversationScopeSeparatesModelToolsAndRequests | conversation_test.go | A change in model mode, thinking level, tool schema, tool_choice or request scope yields a different conversation scope key. |
+| 185 | TestConversationTakeSelectsLongestProperPrefixAndCopiesState | conversation_test.go | Conversation lookup picks the longest proper-prefix entry, returns a copy of the state as stored, and consumes only that entry. |
+| 186 | TestConversationTakeRejectsExpiredState | conversation_test.go | An expired conversation entry is not reused (the request cold-starts) and is removed from the store. |
+| 187 | TestConversationTakeHasOneConcurrentOwner | conversation_test.go | Among concurrent requests for the same stored conversation, exactly one takes ownership of it. |
+| 188 | TestCallGeminiConvSendsAllNewToolAndUserMessages | conversation_test.go | A continuation turn reuses the same upstream conversation, account and proxy, sends all new tool results and user messages, and does not resend the system prompt, original question or tool list. |
+| 189 | TestCallGeminiConvPlainChatAndConsumedHeads | conversation_test.go | A plain follow-up chat continues the stored conversation once, and replaying the same history again cold-starts because the head was consumed. |
+| 190 | TestCallGeminiConvChangedHistoryOrScopeStartsFresh | conversation_test.go | Changing the system prompt, model, tools, tool_choice or request scope makes the next turn start a fresh upstream conversation. |
+| 191 | TestCallGeminiConvFailedContinuationIsNotReused | conversation_test.go | A failed continuation invalidates the consumed conversation head, so the retry starts a fresh upstream conversation. |
+| 192 | TestCallGeminiConvEmptyContinuationIsNotReused | conversation_test.go | An empty upstream reply on a continuation returns an error and invalidates the head, so the retry starts fresh. |
+| 193 | TestGeminiConversationFingerprintNormalizesOptionalWireIDs | conversation_test.go | For Gemini-format requests, tool call/result IDs that are regenerated or missing on replay still match the same conversation, while OpenAI histories keep IDs significant, and fingerprinting does not mutate the input messages. |
+| 194 | TestGeminiConversationFingerprintKeepsExplicitResultAssociation | conversation_test.go | For Gemini-format requests, swapping which explicit call ID a tool result belongs to produces a different conversation fingerprint. |
+| 195 | TestCallGeminiConvSwitchesAccountWhenXSRFFails | conversation_test.go | When an account's XSRF fetch fails, the request switches to another account and does not retry the failing account within that request. |
+| 196 | TestCallGeminiConvAllAccountsUnusable | conversation_test.go | When every account fails to fetch XSRF, the error reports the account as unusable (not a downgrade) and no more than maxCookieTries accounts are tried. |
+| 197 | TestCallGeminiConvAppendsUnrequestedMedia | conversation_test.go | Media artifacts Gemini returns unasked in a text conversation are appended to the reply as data-URL images. |
+| 198 | TestParseConvIDsCandidateInWrappedPayload | conversation_test.go | Conversation, response and response-candidate IDs are parsed from a wrapped Gemini payload. |
+| 199 | TestAccountSync | cookie_sync_test.go | Cookie sync adds, updates or leaves accounts unchanged by matching on session or label (case-insensitive), keeps /u/N accounts separate, re-enables auto-disabled accounts but not manually disabled ones, and rejects cookies without SAPISID or with an out-of-range index. |
+| 200 | TestHandleAdminCookieSync | cookie_sync_test.go | The admin cookie-sync endpoint accepts cookie arrays or strings, filters out non-Google cookies, reports added or updated, and returns 400 when the cookie is missing. |
+| 201 | TestDumpHTTPRequestRedactsAndKeepsAllHeadersAndBody | debug_http_test.go | HTTP request dumps include the request line, all headers and the body, redact cookie, authorization and API-key values, and leave the request body intact for sending. |
+| 202 | TestDumpHTTPRequestSecretsFlagRevealsValues | debug_http_test.go | With the secrets flag on, HTTP request dumps show cookie and authorization values unredacted. |
+| 203 | TestDumpHTTPRequestBodyTruncation | debug_http_test.go | HTTP request dumps truncate the body to the configured limit with a size banner, and the full body is still sent. |
+| 204 | TestDumpHTTPRequestHeadersOnlyWhenBodyLimitZero | debug_http_test.go | With a body limit of zero, HTTP request dumps show headers only and the body is not consumed. |
+| 205 | TestDebugTransportForwardsAndDumps | debug_http_test.go | The debug transport forwards the request unchanged (headers and body) to the server and writes a redacted dump. |
+| 206 | TestDebugTransportLiveToggle | debug_http_test.go | The debug transport respects the runtime debug toggle, starting to dump as soon as it is enabled without a rebuild. |
+| 207 | TestCaptureStoresRawTextInRing | debug_http_test.go | A captured request is stored in the ring buffer with correct metadata and redacted text, and listings omit the text unless the full view is requested. |
+| 208 | TestRingCapacityKeepsNewest | debug_http_test.go | The HTTP capture ring buffer is capped at its capacity, keeping the newest entries and evicting the oldest. |
+| 209 | TestCaptureDoesNotRequireConsoleOutput | debug_http_test.go | Requests are still captured to the ring buffer when console dump output is turned off. |
+| 210 | TestAdminHTTPDumpAPI | debug_http_test.go | The admin HTTP-dump API lists captures without text, returns full detail by ID, serves plain text for copy-all, clears on DELETE, and handles unknown IDs. |
+| 211 | TestDebugTLSClientDumpsAndForwards | debug_http_test.go | The debug TLS client forwards the same request and body and writes a redacted dump that omits the Header-Order pseudo-header. |
+| 212 | TestDebugDisabledStillForwards | debug_http_test.go | With debugging disabled, the debug TLS client still forwards requests and writes no dump. |
+| 213 | TestGetTLSClientCacheKeepsDumpWrapper | debug_http_test.go | A cached TLS client is still wrapped in the debug dump client, so cache hits don't skip dumping. |
+| 214 | TestSetupDebugHTTPWritesFile | debug_http_test.go | With a dump file path configured, HTTP request dumps are written to that file. |
+| 215 | TestFetchEgressIP | egress_test.go | fetchEgressIP returns the public egress IP reported by the probe endpoint, trimmed of whitespace. |
+| 216 | TestProbeEgressCaches | egress_test.go | probeEgress caches the detected egress IP so cachedEgress and egressDisplay return it. |
+| 217 | TestEgressDisplayProxyFallback | egress_test.go | egressDisplay shows the proxy host until an egress IP has been probed, then shows the cached IP. |
+| 218 | TestNativeDocumentPair | file_input_test.go | Inline text documents are collected as native file attachments with original name, MIME type and exact bytes, and their contents are not pasted into the text prompt. |
+| 219 | TestResponsesPreservesNativeDocumentsAndMedia | file_input_test.go | Responses API input_file and input_image parts are kept as native attachments and the text prompt is unchanged. |
+| 220 | TestNativeDocumentValidation | file_input_test.go | Invalid file inputs (missing data, bad base64, remote URLs, file IDs, path or control characters in names, empty files, bad or conflicting MIME, unencoded data URLs) are rejected rather than silently accepted. |
+| 221 | TestNativeBinaryAndTextFormatsPreserveBytes | file_input_test.go | Binary documents, audio, images and video keep their exact bytes and get the right MIME and kind from the filename whether sent as raw base64, a typed data URL or an octet-stream data URL; unknown types pass through unchanged. |
+| 222 | TestMixedAttachmentLimits | file_input_test.go | The combined attachment count limit applies across mixed file types and across messages, and the total inline byte limit is enforced. |
+| 223 | TestChatInputAudio | file_input_test.go | Chat input_audio parts are accepted and forwarded as audio with exact bytes, while missing, unknown-format or bad-base64 audio is rejected. |
+| 224 | TestGeminiGenerateContentBinaryFile | file_input_test.go | Gemini generateContent inlineData files (PDF, audio) reach upstream with the correct name, MIME, kind and bytes, and the text prompt is unchanged. |
+| 225 | TestReadAPIBodyLimit | file_input_test.go | API request bodies over the size limit return HTTP 413, while normal bodies are read intact. |
+| 226 | TestGeminiHandlerContinuesToolHistoryWithoutCallIDs | gemini_conversation_test.go | The Gemini-native handler keeps a multi-turn tool conversation on one upstream thread when the client replays function calls without IDs and switches between generateContent and streamGenerateContent, sending only new content each turn. |
+| 227 | TestReadBodyWithIdle_Fires | idle_timeout_test.go | The idle watchdog cuts a stream that goes silent after the first frame within roughly the idle window, returning the partial data received. |
+| 228 | TestReadBodyWithIdle_NoFalseTrip | idle_timeout_test.go | A stream that keeps sending frames within the idle window is never cut by the idle watchdog. |
+| 229 | TestReadBodyWithIdle_Disabled | idle_timeout_test.go | An idle timeout of zero disables the watchdog and the full body is read. |
+| 230 | TestIdleTimeoutRetrySemantics | idle_timeout_test.go | An idle timeout is not treated as an upstream timeout (so retry_on_timeout=off doesn't block it) and is always retried. |
+| 231 | TestTLSKeyLogKeepsClientHello | keylog_test.go | Enabling the TLS key log does not change the ClientHello, and the proxied path still offers h2. |
+| 232 | TestTLSKeyLogWiring | keylog_test.go | The TLS key log file is written with 0600 permissions, and both the proxied stdlib client and the direct TLS client are built with the key log attached. |
+| 233 | TestLogRingBuffer_AddAndCapacity | logger_test.go | The log ring buffer keeps only its capacity of newest entries with increasing IDs. |
+| 234 | TestLogRingBuffer_MetaParsing | logger_test.go | Log lines are parsed into source tag, level (WARN/ERROR inferred from keywords, ignoring numbers that only look like status codes) and message, defaulting to general/INFO. |
+| 235 | TestLogRingBuffer_Filtering | logger_test.go | Log queries filter by source, level, case-insensitive text and since-ID. |
+| 236 | TestHandleAdminLogs_JSONAndText | logger_test.go | The admin logs endpoint returns recent entries as JSON or as plain text. |
+| 237 | TestLogRingBuffer_TailClampsToCapacity | logger_test.go | A log tail larger than the buffer returns every entry, and the default tail is 100. |
+| 238 | TestMediaReplyImage | media_reply_test.go | Image replies return refusal text as-is when no image was started, error when an image was started but not fetched (even with intro text), and append a data URL when the image is retrieved. |
+| 239 | TestMediaReplyMusicNoArtifactStillErrors | media_reply_test.go | Music and video requests return an error when no artifact was retrieved, even if there is text. |
+| 240 | TestImageGenStarted | media_reply_test.go | Image generation is detected as started from the placeholder link in the response, and refusal text is not. |
+| 241 | TestApplyNoHangSlots | nohang_test.go | The no-hang slot 49 is set only for the right combinations of mode, sign-in, paid tier and thinking level. |
+| 242 | TestExhaustedQuotaReset | quota_reset_test.go | An exhausted quota bucket (zero, null or at least 99% used) is detected from the quota payload and its reset time returned, taking the later reset when both buckets are exhausted. |
+| 243 | TestMarkDowngradedUsesQuotaReset | quota_reset_test.go | When quota is exhausted, a downgrade cooldown lasts until the quota reset plus a margin; otherwise the configured cooldown applies. |
+| 244 | TestResponsesInputStandaloneFunctionCalls | responses_input_test.go | Responses API standalone function_call, function_call_output and assistant message items become one assistant turn with Chat-style tool calls plus correctly named tool results, and the cold-start prompt keeps them all. |
+| 245 | TestResponsesInputAssistantReplayGrouping | responses_input_test.go | Assistant replays sent as standalone items or nested inside one message normalize to the same message with text blocks merged. |
+| 246 | TestResponsesInputToolNamesAndExtraMessages | responses_input_test.go | Responses input keeps every real message in order, resolves tool names from calls that come later, flattens structured tool output, and skips reasoning and unknown items without adding phantom user turns. |
+| 247 | TestResponsesInputStringAndExplicitToolName | responses_input_test.go | A plain string Responses input with instructions becomes system plus user messages, and an explicit tool name on a function_call_output is kept. |
+| 248 | TestResponsesHandlerToolReplayContinuesConversation | responses_input_test.go | The /v1/responses handler continues the same upstream conversation when tool results are replayed, sending only new results and messages without resending the system prompt, question or tool list. |
+| 249 | TestResponsesRequestNamespaceIsolation | responses_input_test.go | The Responses conversation namespace is a stable digest that never contains the raw credential and differs by credential, session and user. |
+| 250 | TestRequestTimeoutBounds | runtime_test.go | request_timeout_sec is accepted only between 5 and 1200 seconds. |
+| 251 | TestClientIP | source_ip_test.go | clientIP resolves the caller address per trust_proxy mode: TCP peer by default, rightmost X-Forwarded-For or X-Real-IP only from a private peer, CF-Connecting-IP under cf, and falls back to the peer on invalid headers. |
+| 252 | TestDebugTransportCapturesSourceIPFromContext | source_ip_test.go | The debug transport records the caller source IP from the request context on the dump entry without leaking it into upstream headers or the dump text. |
+| 253 | TestAdminChatForwardsSourceIP | source_ip_test.go | Admin chat forwards the panel caller's IP to the local API as X-Forwarded-For. |
+| 254 | TestStrictBindingKeepsBoundProxy | strict_proxy_binding_test.go | With strict proxy binding, a full or cooling bound proxy returns a bound rate-limit error instead of switching proxies, while a disabled bound proxy falls back to another. |
+| 255 | TestNonStrictBindingFallsBackToOtherProxy | strict_proxy_binding_test.go | Without strict binding, a full bound proxy falls back to another proxy. |
+| 256 | TestStrictBoundElsewhere | strict_proxy_binding_test.go | With strict binding, an account bound to one enabled proxy can't borrow another; unbound accounts, disabled bound proxies and strict mode off are not blocked. |
+| 257 | TestStrictBindingSwitchesAccountNotProxy | strict_proxy_binding_test.go | With strict binding, the request switches to an account bound to an available proxy rather than moving the account to another proxy, and returns a bound 429 when no such account remains. |
+| 258 | TestPatchAccountProxyID | strict_proxy_binding_test.go | The admin account PATCH sets, keeps or clears (0) the proxy binding, and rejects unknown proxy IDs with 400 without changing the binding. |
+| 259 | TestParseTierPayload | tier_test.go | The account tier is parsed from the quota payload, and an empty payload is an error. |
+| 260 | TestAccountTierCachesAndRetries | tier_test.go | Account tier lookups are cached per account, paid status is only true for a paid tier, failed lookups count as unknown (not paid), and no lookup is made without a cookie or XSRF token. |
+| 261 | TestParseToolCallsRepairsCommonJSONSlips | tool_repair_test.go | Common model JSON slips in tool calls (cite markers around or after the JSON, raw newlines or tabs in strings, invalid escapes, incomplete \u) are repaired, and valid escapes are left alone. |
+| 262 | TestParseToolCallsKeepsCiteInsideString | tool_repair_test.go | A [cite: N] string inside tool-call arguments is preserved rather than stripped. |
+| 263 | TestParseToolCallsRepairStillRejectsBroken | tool_repair_test.go | Truncated JSON, a missing tool name and genuine syntax errors in tool calls are still rejected after repair. |
+| 264 | TestRepairToolJSONLeavesValidJSONUnchanged | tool_repair_test.go | Already-valid JSON passes through the tool JSON repair byte for byte. |
+| 265 | TestParseToolCallsDiagReportsDropReason | tool_repair_test.go | Tool-call parse diagnostics report body size and error offset for syntax errors, a missing tool name or a non-object body, without echoing body content. |
+| 266 | TestResumableUploadPreservesMIMEAndBytes | upload_mime_test.go | Resumable upload sends the original filename, MIME type and byte length at start and the exact bytes at finalize, returning the upload reference. |
+| 267 | TestUploadWithoutLegacyXSRF | upload_tokens_test.go | Upload tokens (Push-ID and optional pctx) are fetched from the right /u/N page even when the page has no legacy XSRF token, without making legacy XSRF validation succeed. |
+| 268 | TestUploadRefreshesIncompleteLegacyCache | upload_tokens_test.go | A cached app-token entry missing upload parameters is refreshed once for uploads and reused afterwards, without disturbing the cached legacy XSRF token. |
+| 269 | TestUploadParameterErrors | upload_tokens_test.go | Fetching upload tokens fails with an error (fetch errors preserved) when the page lacks a Push-ID or returns 401, 302, 429 or a transport error. |
+| 270 | TestGetXSRFRefreshAhead | xsrf_refresh_test.go | A cached XSRF token older than 15 minutes is refreshed in the background exactly once while callers keep getting the old token, is replaced on success, and stays usable with refresh re-armed on failure. |
