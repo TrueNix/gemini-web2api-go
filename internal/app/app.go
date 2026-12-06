@@ -87,6 +87,7 @@ func Run() {
 	// boot DB and load proxy pool
 	getDB()
 	initRuntimeConfig() // 面板改过的运行时配置盖在启动配置之上
+	initCustomCA()
 	if *debugHTTP {
 		// The command line is this run's explicit intent: even if the panel previously
 		// stored debug_http=false, turn it on now (the panel can still disable it later).
@@ -172,6 +173,8 @@ func Run() {
 		mux.HandleFunc("/admin/api/video-quota", requireAuth(handleAdminVideoQuota))
 		mux.HandleFunc("/admin/api/logs", requireAuth(handleAdminLogs))
 		mux.HandleFunc("/admin/api/httpdump", requireAuth(handleAdminHTTPDump))
+		mux.HandleFunc("/admin/api/ca", requireAuth(handleAdminCA))
+		mux.HandleFunc("/admin/api/chat", requireAuth(handleAdminChat))
 	}
 
 	addr := fmt.Sprintf("%s:%d", cfg.Host, cfg.Port)

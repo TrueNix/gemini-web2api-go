@@ -11,7 +11,7 @@ or unexpected model/tier decisions.
 |---|---|
 | Capture | Both transports are wrapped: stdlib `http.RoundTripper` for proxied requests and `tls_client.HttpClient.Do` for direct requests. |
 | Storage | The latest **200** captures are kept in memory (cleared on restart). Each entry stores method, URL, host, transport, body size and the full raw text. |
-| Admin page | New **HTTP Dump** page: list, detail modal, per-request copy, copy-all, clear buffer, auto-refresh, and a capture on/off toggle. |
+| Admin page | New **HTTP Dump** page: list, detail modal with Raw / URL-decoded views, per-request copy, copy-all, clear buffer, auto-refresh, and a capture on/off toggle. |
 | API | `GET /admin/api/httpdump` (list), `?id=N` (detail), `?format=text&limit=N` (copy-all), `DELETE` (clear). |
 | CLI | `--debug-http`, `--debug-http-file`, `--debug-http-secrets`, `--debug-http-body`. |
 | Default | Capture is **on** by default (`debug_http: true`). It writes only to memory unless a console flag is set. |
@@ -30,8 +30,9 @@ shown; for byte-exact wire capture, point a proxy slot at mitmproxy.
 1. Open `http://<host>:8083/admin` and sign in.
 2. Go to **HTTP Dump** in the sidebar.
 3. The table shows time, method, host, path, egress and body size.
-4. Click **View / Copy** to open the raw request; **Copy request** puts the full text on the
-   clipboard.
+4. Click **View / Copy** to open the raw request. Use the **Raw / URL-decoded** tabs to
+   switch between the wire form and a readable form (percent escapes and `+` resolved);
+   **Copy request** copies whichever view is displayed.
 5. **Copy all** copies the current buffer (up to 100 entries), **Clear buffer** empties it.
 6. The **Capture** checkbox (and Settings → data & logs → *Debug: capture upstream requests*)
    toggles capture live; no restart.
@@ -99,6 +100,17 @@ curl -s http://localhost:8083/v1/chat/completions \
 curl -H "Authorization: Bearer $ADMIN_TOKEN" \
      "http://localhost:8083/admin/api/httpdump?limit=5"
 ```
+
+### URL-decoded view
+
+The detail modal has two tabs:
+
+- **Raw** — exactly what the transport received.
+- **URL-decoded** — percent escapes in the request line and body are resolved, and `+`
+  is turned into a space in the body (form encoding). Encoded CRLF in `$httpHeaders` is
+  kept as `\r\n` so the request does not turn into dozens of lines.
+
+This is a display-only transform; the stored dump and the API responses stay raw.
 
 ## Security and privacy
 

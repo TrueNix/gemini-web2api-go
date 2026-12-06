@@ -17,7 +17,7 @@ func withUploadTransport(t *testing.T, transport uploadPageTransport) string {
 	t.Helper()
 	const proxy = "http://upload-test.invalid"
 	withTestProxySlot(t, Proxy{ID: 99901202, URL: proxy, Enabled: true}, func(c *RuntimeConfig) { c.RequestTimeout = 5 })
-	key := fmt.Sprintf("%s|5", proxy)
+	key := stdlibCacheKey(proxy, 5)
 	old, loaded := stdlibClientCache.Load(key)
 	stdlibClientCache.Store(key, &http.Client{Transport: transport})
 	t.Cleanup(func() {

@@ -2,6 +2,25 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 4.36.0
+
+### Added
+
+- **HTTP Dump: URL-decoded view.** The detail modal now has Raw / URL-decoded tabs.
+  Percent escapes in the request line and body are resolved, and `+` is shown as a space
+  in form bodies, so `f.req`/`req0___data__` payloads are readable. The stored dump and the
+  API stay raw.
+- **Custom CA (Burp / mitmproxy).** Settings now accepts a PEM or DER certificate and
+  adds it to the system roots for both upstream transports. Cached clients are rebuilt
+  automatically, so an intercepting proxy can be trusted without a restart. Includes
+  status, removal and an admin API (`GET/POST/DELETE /admin/api/ca`).
+- **Chat page with model selection.** A new admin page sends prompts through the local
+  `/v1/chat/completions` endpoint, streams replies, keeps the conversation for follow-ups
+  and exposes the available models. The API key stays server-side; the browser only talks
+  to the admin endpoint (`POST /admin/api/chat`).
+- English docs: `docs/ADMIN_CHAT_AND_CA.md`, and the URL-decoded view is covered in
+  `docs/DEBUG_HTTP.md`.
+
 ## 4.35.0
 
 ### Added

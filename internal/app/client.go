@@ -2,6 +2,7 @@ package app
 
 import (
 	"crypto/sha1"
+	"crypto/tls"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -61,7 +62,8 @@ func getTLSClient() tls_client.HttpClient {
 	// 缓存 key 带上超时：超时是建客户端时定死的，面板改了 request_timeout_sec
 	// 要换一个新客户端才生效（只按 imp 缓存时要重启进程才生效）。
 	timeout := rtCfg().RequestTimeout
-	key := fmt.Sprintf("%s|%d", imp, timeout)
+	pool, caV := caSnapshot()
+	key := fmt.Sprintf("%s|%d|%d", imp, timeout, caV)
 	clientCacheMu.RLock()
 	if c, ok := clientCache[key]; ok {
 		clientCacheMu.RUnlock()
@@ -78,6 +80,9 @@ func getTLSClient() tls_client.HttpClient {
 		tls_client.WithTimeoutSeconds(timeout),
 		tls_client.WithClientProfile(resolveProfile(imp)),
 		tls_client.WithNotFollowRedirects(),
+	}
+	if pool != nil {
+		opts = append(opts, tls_client.WithTransportOptions(&tls_client.TransportOptions{RootCAs: pool}))
 	}
 	client, err := tls_client.NewHttpClient(tls_client.NewNoopLogger(), opts...)
 	if err != nil {
@@ -118,7 +123,8 @@ var (
 func getStdlibClient(proxyURL string) *http.Client {
 	// 同 getTLSClient：超时进 key，面板改超时后换新客户端。
 	timeout := rtCfg().RequestTimeout
-	key := fmt.Sprintf("%s|%d", proxyURL, timeout)
+	pool, _ := caSnapshot()
+	key := stdlibCacheKey(proxyURL, timeout)
 	if cached, ok := stdlibClientCache.Load(key); ok {
 		return cached.(*http.Client)
 	}
@@ -133,6 +139,13 @@ func getStdlibClient(proxyURL string) *http.Client {
 	if u, err := url.Parse(proxyURL); err == nil {
 		t.Proxy = http.ProxyURL(u)
 	}
+	if pool != nil {
+		// A custom CA requires an explicit TLS config; ForceAttemptHTTP2 keeps
+		// HTTP/2 negotiation, which a non-nil TLSClientConfig would otherwise
+		// disable by default.
+		t.TLSClientConfig = &tls.Config{RootCAs: pool}
+		t.ForceAttemptHTTP2 = true
+	}
 	c := &http.Client{
 		Timeout:   time.Duration(timeout) * time.Second,
 		Transport: &debugTransport{base: t},
@@ -143,6 +156,34 @@ func getStdlibClient(proxyURL string) *http.Client {
 	}
 	stdlibClientCache.Store(key, c)
 	return c
+}
+
+// stdlibCacheKey includes the custom-CA version so loading/removing a CA
+// forces a fresh transport. Exposed as a helper so tests inject their fake
+// transport under the same key the client will look up.
+func stdlibCacheKey(proxyURL string, timeout int) string {
+	_, caV := caSnapshot()
+	return fmt.Sprintf("%s|%d|%d", proxyURL, timeout, caV)
+}
+
+// resetClientCaches drops cached HTTP clients after the trust store changes,
+// so the next request is built with the new CA pool. The CA version is also
+// part of both cache keys, so even a racing request cannot reuse an old client.
+func resetClientCaches() {
+	clientCacheMu.Lock()
+	for _, c := range clientCache {
+		c.CloseIdleConnections()
+	}
+	clientCache = map[string]tls_client.HttpClient{}
+	clientCacheMu.Unlock()
+
+	stdlibClientCache.Range(func(k, v interface{}) bool {
+		if c, ok := v.(*http.Client); ok {
+			c.CloseIdleConnections()
+		}
+		stdlibClientCache.Delete(k)
+		return true
+	})
 }
 
 // loadCookie reads the cookie file (Netscape one-line format or JSON).

@@ -383,6 +383,33 @@
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; animation: none !important; }
   }
+
+  /* ── Chat ───────────────────────────────────────────────────────────── */
+  .chat-panel{min-height:calc(100vh - 140px)}
+  .chat-log{flex:1;min-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;
+            padding:6px 2px 10px;border-top:1px solid var(--outline-soft);margin-top:6px}
+  .chat-bubble{max-width:78%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;
+               overflow-wrap:anywhere;font-size:13.5px;line-height:1.55}
+  .chat-bubble.user{align-self:flex-end;background:var(--nav-on);color:var(--nav-on-fg);
+                   border-bottom-right-radius:4px}
+  .chat-bubble.assistant{align-self:flex-start;background:var(--surface-hi);color:var(--text);
+                   border-bottom-left-radius:4px}
+  .chat-bubble.error{background:var(--fail-bg);color:var(--fail);border:1px solid #f3c2be}
+  .chat-bubble.streaming:after{content:"▍";animation:blink 1s steps(2,start) infinite}
+  @keyframes blink{50%{opacity:0}}
+  .chat-input{display:flex;gap:8px;align-items:flex-end;margin-top:10px}
+  .chat-input textarea{flex:1;min-height:46px;max-height:160px;resize:vertical;padding:10px 12px;
+                       border-radius:12px;border:1px solid var(--line);background:var(--surface-hi);
+                       font-family:var(--sans);font-size:13.5px;color:var(--text)}
+  .chat-input textarea:focus{outline:none;border-color:var(--blue);background:#fff}
+  .dump-tabs{display:inline-flex;gap:4px;background:var(--surface-hi);border-radius:999px;padding:3px}
+  .dump-tabs button{all:unset;box-sizing:border-box;cursor:pointer;font-size:11.5px;padding:4px 12px;
+                    border-radius:999px;color:var(--muted)}
+  .dump-tabs button.active{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.12);font-weight:600}
+  .ca-box{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fbfcfe}
+  .ca-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+  .ca-status{font-size:12px;color:var(--muted);line-height:1.6;font-family:var(--mono)}
+  .ca-warn{font-size:11.5px;color:var(--amber);margin-top:8px}
 </style>
 </head>
 <body>
@@ -549,6 +576,26 @@ const pages = {
               </tr>`).join('') || '<tr><td colspan="3" class="empty">窗口内没有失败</td></tr>'}
             </tbody>
           </table>
+      </div>
+    `;
+  },
+
+  chat: async () => {
+    return `
+      <div class="panel page-fill chat-panel">
+        <h2>Chat
+          <span class="controls">
+            <select id="chatModel" style="min-width:180px"></select>
+            <button onclick="chatNew()">New chat</button>
+          </span>
+        </h2>
+        <div id="chatLog" class="chat-log">
+          <div class="empty" id="chatEmpty">Pick a model, type a message, press Enter.</div>
+        </div>
+        <div class="chat-input">
+          <textarea id="chatText" rows="2" placeholder="Message Gemini…  (Enter to send, Shift+Enter for a new line)"></textarea>
+          <button class="btn" id="chatSendBtn" onclick="chatSend()">Send</button>
+        </div>
       </div>
     `;
   },
@@ -848,6 +895,23 @@ const pages = {
        "messages":[{"role":"user","content":"你好"}]}'</pre>
               </div>
             </details>
+          </div>
+
+          <div class="card">
+            <h2>Custom CA (Burp / mitmproxy)</h2>
+            <p class="lede">
+              Trust an extra upstream CA. Export the proxy CA (Burp: <code>cacert.der</code>,
+              or PEM) and upload it here; it is added on top of the system roots.
+            </p>
+            <div class="ca-box">
+              <div id="caStatus" class="ca-status">Checking…</div>
+              <div class="ca-row">
+                <input type="file" id="caFile" accept=".pem,.crt,.cer,.der">
+                <button class="btn muted" onclick="uploadCA()">Upload</button>
+                <button class="btn muted" id="caRemove" onclick="removeCA()" disabled>Remove</button>
+              </div>
+              <div class="ca-warn">Trusting a CA lets that proxy decrypt all upstream traffic. Only use it on a machine you control.</div>
+            </div>
           </div>
 
           <div class="card">
@@ -1913,6 +1977,9 @@ async function switchPage(name, force = false) {
     document.getElementById('rangeSel').onchange = (e) => loadChart(e.target.value);
     await populateTestProxies();
   }
+  if (name === 'chat') {
+    await chatInit();
+  }
   if (name === 'requests') {
     reqOffset = 0;
     document.getElementById('reqStatus').onchange = () => { reqOffset = 0; loadReqs(); };
@@ -1934,6 +2001,7 @@ async function switchPage(name, force = false) {
   }
   if (name === 'settings') {
     await loadRtCfg();
+    await loadCA();
   }
   if (name === 'logs') {
     document.getElementById('logSource').onchange = () => loadLogs();
@@ -2106,6 +2174,22 @@ async function loadHTTPDumps(background = false) {
     </tr>`).join('') || `<tr><td colspan="7" class="empty">No requests captured yet${data.capture ? ' — send a prompt to generate one' : ' — enable debug_http in Settings'}</td></tr>`;
 }
 
+function decodeHTTPDump(raw) {
+  let inBody = false;
+  return raw.split('\n').map((line, i) => {
+    if (line.startsWith('-- body')) inBody = true;
+    const isURL = i === 1 && line.includes(' HTTP/');
+    if (!inBody && !isURL) return line;
+    let s = line
+      .replace(/%0D%0A/gi, '\\r\\n')
+      .replace(/%0A/gi, '\\n')
+      .replace(/%0D/gi, '\\r');
+    if (inBody) s = s.replace(/\+/g, ' ');
+    try { s = decodeURIComponent(s); } catch (e) { /* leave as-is */ }
+    return s;
+  }).join('\n');
+}
+
 async function showHTTPDump(id) {
   let c;
   try {
@@ -2121,14 +2205,39 @@ async function showHTTPDump(id) {
   overlay.innerHTML = `
     <div class="modal" style="width:min(980px,94vw);max-height:90vh;display:flex;flex-direction:column" role="dialog" aria-modal="true">
       <h3 style="margin-bottom:4px">${escapeHtml(c.method)} ${escapeHtml(c.host)}</h3>
-      <div class="muted" style="font-size:12px;margin-bottom:12px;overflow-wrap:anywhere">${escapeHtml(c.url)}</div>
-      <pre style="flex:1;min-height:0;overflow:auto;background:#13151a;color:#e2e8f0;border-radius:10px;padding:12px 14px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-all;">${escapeHtml(c.text)}</pre>
+      <div class="muted" style="font-size:12px;margin-bottom:10px;overflow-wrap:anywhere">${escapeHtml(c.url)}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap">
+        <div class="dump-tabs">
+          <button class="active" data-view="raw">Raw</button>
+          <button data-view="decoded">URL-decoded</button>
+        </div>
+        <span class="muted" id="hdViewHint" style="font-size:11px">raw request</span>
+      </div>
+      <pre id="hdPre" style="flex:1;min-height:0;overflow:auto;background:#13151a;color:#e2e8f0;border-radius:10px;padding:12px 14px;font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-all;">${escapeHtml(c.text)}</pre>
       <div class="actions" style="margin-top:12px;justify-content:flex-end">
         <button class="btn muted" data-act="close">Close</button>
         <button class="btn" data-act="copy">Copy request</button>
       </div>
     </div>`;
   document.body.appendChild(overlay);
+
+  const rawText = c.text;
+  const decodedText = decodeHTTPDump(rawText);
+  let currentText = rawText;
+  const pre = overlay.querySelector('#hdPre');
+  const hint = overlay.querySelector('#hdViewHint');
+  overlay.querySelectorAll('[data-view]').forEach(btn => {
+    btn.onclick = () => {
+      const view = btn.dataset.view;
+      currentText = view === 'decoded' ? decodedText : rawText;
+      pre.textContent = currentText;
+      overlay.querySelectorAll('[data-view]').forEach(b =>
+        b.classList.toggle('active', b === btn));
+      if (hint) hint.textContent = view === 'decoded'
+        ? 'URL-decoded: percent escapes and + resolved'
+        : 'raw request';
+    };
+  });
 
   const close = () => {
     overlay.remove();
@@ -2138,7 +2247,7 @@ async function showHTTPDump(id) {
   document.addEventListener('keydown', onKey);
   overlay.onclick = (e) => { if (e.target === overlay) close(); };
   overlay.querySelector('[data-act=close]').onclick = close;
-  overlay.querySelector('[data-act=copy]').onclick = () => copyText(c.text);
+  overlay.querySelector('[data-act=copy]').onclick = () => copyText(currentText);
 }
 
 async function copyAllHTTPDumps() {
@@ -2180,12 +2289,212 @@ async function setHTTPCapture(on) {
   }
 }
 
+
+// ─── Chat ───────────────────────────────────────────────────────────────────
+let chatMessages = [];
+let chatBusy = false;
+
+async function chatInit() {
+  const sel = document.getElementById('chatModel');
+  if (!sel) return;
+  try {
+    const data = await api('api/config');
+    const list = (data && data.models && data.models.length) ? data.models : ['gemini-3.6-flash'];
+    sel.innerHTML = list.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+    const saved = localStorage.getItem('chatModel');
+    if (saved && list.includes(saved)) sel.value = saved;
+    sel.onchange = () => { try { localStorage.setItem('chatModel', sel.value); } catch (e) {} };
+  } catch (e) { /* keep the empty select */ }
+  const ta = document.getElementById('chatText');
+  if (ta) {
+    ta.focus();
+    ta.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); chatSend(); }
+    };
+  }
+}
+
+function chatScroll() {
+  const log = document.getElementById('chatLog');
+  if (log) log.scrollTop = log.scrollHeight;
+}
+
+function chatBubble(role, text) {
+  const log = document.getElementById('chatLog');
+  if (!log) return null;
+  const el = document.createElement('div');
+  el.className = 'chat-bubble ' + role;
+  el.textContent = text || '';
+  log.appendChild(el);
+  chatScroll();
+  return el;
+}
+
+function chatNew() {
+  if (chatBusy) return;
+  chatMessages = [];
+  const log = document.getElementById('chatLog');
+  if (log) log.innerHTML = '<div class="empty" id="chatEmpty">New conversation.</div>';
+  const ta = document.getElementById('chatText');
+  if (ta) ta.focus();
+}
+
+async function chatSend() {
+  if (chatBusy) return;
+  const ta = document.getElementById('chatText');
+  const sel = document.getElementById('chatModel');
+  if (!ta || !sel) return;
+  const text = ta.value.trim();
+  if (!text) return;
+  const model = sel.value;
+  if (!model) return;
+
+  chatBusy = true;
+  const btn = document.getElementById('chatSendBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  ta.value = '';
+  const hint = document.getElementById('chatEmpty');
+  if (hint) hint.remove();
+
+  chatBubble('user', text);
+  chatMessages.push({ role: 'user', content: text });
+  const bubble = chatBubble('assistant', '');
+  bubble.classList.add('streaming');
+  let acc = '';
+
+  try {
+    const res = await fetch('api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages: chatMessages, stream: true }),
+    });
+    if (!res.ok) {
+      let msg = 'HTTP ' + res.status;
+      try {
+        const j = await res.json();
+        msg = (j.error && (j.error.message || j.error)) || msg;
+      } catch (e) { /* keep status */ }
+      throw new Error(msg);
+    }
+
+    const ct = res.headers.get('content-type') || '';
+    if (ct.includes('text/event-stream')) {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, idx).replace(/\r$/, '');
+          buf = buf.slice(idx + 1);
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if (!data || data === '[DONE]') continue;
+          try {
+            const j = JSON.parse(data);
+            const delta = (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || '';
+            if (delta) { acc += delta; bubble.textContent = acc; chatScroll(); }
+          } catch (e) { /* ignore non-JSON frames */ }
+        }
+      }
+    } else {
+      const j = await res.json();
+      acc = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+      bubble.textContent = acc;
+    }
+
+    if (!acc) {
+      bubble.classList.add('error');
+      bubble.textContent = 'Empty response.';
+    } else {
+      chatMessages.push({ role: 'assistant', content: acc });
+    }
+  } catch (e) {
+    bubble.classList.add('error');
+    bubble.textContent = 'Error: ' + e.message;
+  } finally {
+    bubble.classList.remove('streaming');
+    chatBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Send'; }
+    if (ta) ta.focus();
+    chatScroll();
+  }
+}
+
+// ─── Custom CA (Burp / mitmproxy) ───────────────────────────────────────────
+async function loadCA() {
+  const box = document.getElementById('caStatus');
+  if (!box) return;
+  try {
+    const d = await api('api/ca');
+    if (!d || !d.loaded) {
+      box.innerHTML = 'Using system roots only.';
+      const rm = document.getElementById('caRemove');
+      if (rm) rm.disabled = true;
+      return;
+    }
+    const exp = d.not_after ? new Date(d.not_after * 1000).toLocaleString() : '—';
+    box.innerHTML = `Trusted: <b>${escapeHtml(d.subject)}</b><br>expires ${escapeHtml(exp)}<br>SHA-256 ${escapeHtml((d.sha256 || '').slice(0, 32))}…`;
+    const rm = document.getElementById('caRemove');
+    if (rm) rm.disabled = false;
+  } catch (e) {
+    box.textContent = 'Could not read CA status: ' + e.message;
+  }
+}
+
+function fileToBase64(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+
+async function uploadCA() {
+  const input = document.getElementById('caFile');
+  if (!input || !input.files || !input.files[0]) { flash('Choose a .pem or .der certificate first'); return; }
+  const file = input.files[0];
+  const buf = await file.arrayBuffer();
+  const text = new TextDecoder().decode(buf);
+  const payload = text.includes('BEGIN CERTIFICATE')
+    ? { pem: text }
+    : { base64: fileToBase64(buf) };
+  try {
+    await api('api/ca', { method: 'POST', body: JSON.stringify(payload) });
+    flash('CA certificate trusted');
+    input.value = '';
+    await loadCA();
+  } catch (e) {
+    flash('CA upload failed: ' + e.message);
+  }
+}
+
+async function removeCA() {
+  const ok = await modalConfirm({
+    title: 'Remove custom CA?',
+    desc: 'Upstream TLS will fall back to the system roots. Requests intercepted by Burp will fail until the CA is loaded again.',
+    confirmText: 'Remove',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api('api/ca', { method: 'DELETE' });
+    flash('Custom CA removed');
+    await loadCA();
+  } catch (e) {
+    flash('Remove failed: ' + e.message);
+  }
+}
+
 // 主动重新拉当前页的数据（「刷新」按钮、增删改之后回填）
 function refreshPage() { return switchPage(currentPage, true); }
 
 // 侧栏图标（Material Symbols 风格的简化路径，内联避免外部依赖）
 const ICONS = {
   dashboard: '<path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/>',
+  chat: '<path d="M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2zM6 9h12v2H6V9zm8 4H6v2h8v-2z"/>',
   requests: '<path d="M7 5h14v2H7V5zm0 6h14v2H7v-2zm0 6h14v2H7v-2zM3 4.5a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0zm0 6a1.5 1.5 0 113 0 1.5 1.5 0 01-3 0z"/>',
   httpdump: '<path d="M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z"/>',
   logs: '<path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/>',
@@ -2200,6 +2509,7 @@ const ICONS = {
 };
 const NAV = [
   ['dashboard', '概览'],
+  ['chat', 'Chat'],
   ['requests', '请求记录'],
   ['httpdump', 'HTTP Dump'],
   ['logs', '系统日志'],
@@ -2213,6 +2523,7 @@ const PAGE_TITLES = {
   about: '关于',
 };
 PAGE_TITLES.httpdump = 'HTTP Dump';
+PAGE_TITLES.chat = 'Chat';
 
 function toggleSidebar() {
   const el = document.querySelector('.sidebar');
