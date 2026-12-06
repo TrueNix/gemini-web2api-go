@@ -16,67 +16,78 @@ type Config struct {
 	GeminiBL       string `json:"gemini_bl"`
 	DefaultModel   string `json:"default_model"`
 	LogRequests    bool   `json:"log_requests"`
-	CookieFile     string `json:"cookie_file"`
-	Proxy          string `json:"proxy"` // 只用于启动时播种代理池，见 seedProxiesFromConfig
-	Impersonate    string `json:"impersonate"`
-	DBPath         string `json:"db_path"`
-	AdminToken     string `json:"admin_token"`
-	AdminEnabled   bool   `json:"admin_enabled"`
-	RetentionDays  int    `json:"retention_days"`
+	LogContent     bool   `json:"log_content"` // log full prompt/response bodies
+	LogClient      bool   `json:"log_client"`  // log caller IP, port, User-Agent and allowlisted headers
+	// TrustProxy picks where the caller IP comes from: "" = TCP peer, "xff" = X-Real-IP /
+	// rightmost X-Forwarded-For from a loopback or private peer (nginx), "cf" = CF-Connecting-IP.
+	TrustProxy    string `json:"trust_proxy"`
+	CookieFile    string `json:"cookie_file"`
+	Proxy         string `json:"proxy"` // only used to seed the proxy pool at startup, see seedProxiesFromConfig
+	Impersonate   string `json:"impersonate"`
+	DBPath        string `json:"db_path"`
+	AdminToken    string `json:"admin_token"`
+	AdminEnabled  bool   `json:"admin_enabled"`
+	RetentionDays int    `json:"retention_days"`
 
 	// DebugHTTP keeps every upstream request (method, URL, all headers, optional body
 	// preview) in memory for the admin "HTTP Dump" page. On by default; --debug-http
 	// also mirrors dumps to stderr. See debug_http.go.
 	DebugHTTP bool `json:"debug_http"`
 
-	// Per-IP rate limit (一个 slot = 直连/或一个代理),0 表示不限。
-	// 默认值取实测区间 80-180 的下沿，详见 ratelimit.go 的说明。
-	PerIPConcurrent int `json:"per_ip_concurrent"` // 瞬时并发上限
-	PerIPRPM        int `json:"per_ip_rpm"`        // 每分钟请求上限
-	PerIPRPH        int `json:"per_ip_rph"`        // 每小时请求上限
+	// Per-IP rate limit (one slot = direct connection / or one proxy), 0 means no limit.
+	// The default takes the low end of the measured 80-180 range, see the notes in ratelimit.go.
+	PerIPConcurrent int `json:"per_ip_concurrent"` // instantaneous concurrency cap
+	PerIPRPM        int `json:"per_ip_rpm"`        // requests-per-minute cap
+	PerIPRPH        int `json:"per_ip_rph"`        // requests-per-hour cap
 
-	// 代理连续失败熔断后隔多久放回池子（分钟），0 = 不恢复。
+	// How long (minutes) a proxy stays out of the pool after being tripped by consecutive failures, 0 = no recovery.
 	ProxyCooldownMin int `json:"proxy_cooldown_min"`
-	// 代理池无可用出口时是否退回直连。默认 false。
+	// Whether to fall back to a direct connection when the proxy pool has no usable exit. Default false.
 	FallbackDirect bool `json:"fallback_direct"`
-	// 账号绑定的代理不可用时是否只换号、不换出口。默认 false。
+	// Whether to only switch accounts (not egress) when the account's bound proxy is unavailable. Default false.
 	StrictProxyBinding bool `json:"strict_proxy_binding"`
-	// cookie 失效时是否降级成匿名继续跑。默认 false。
+	// Whether to degrade to anonymous and keep running when the cookie is invalid. Default false.
 	FallbackAnon bool `json:"fallback_anon"`
-	// 是否自动从 /app 页面抓最新 bl 版本号。默认 true。
+	// Whether to automatically scrape the latest bl version from the /app page. Default true.
 	GeminiBLAuto bool `json:"gemini_bl_auto"`
-	// 单次请求 prompt 的 UTF-8 字节上限，0 = 不限。
+	// UTF-8 byte cap on a single request's prompt, 0 = no limit.
 	MaxPromptBytes int `json:"max_prompt_bytes"`
-	// 是否走 Gemini 原生 conversation_id 服务端多轮。默认 false，见 conversation.go。
+	// Whether to use Gemini's native conversation_id server-side multi-turn. Default false, see conversation.go.
 	MultiTurn bool `json:"multi_turn"`
-	// 出完结果是否自动删掉 gemini.google.com 上留下的这条会话（#19，rpc GzXR5e）。
-	// 只登录态生效（删除要 XSRF）；异步 best-effort，删失败只记日志不影响响应。默认 false。
+	// Whether to automatically delete the conversation left on gemini.google.com after the result is produced (#19, rpc GzXR5e).
+	// Only effective when signed in (deletion needs XSRF); async best-effort, a failed delete is only logged and does not affect the response. Default false.
 	AutoDeleteConversation bool `json:"auto_delete_conversation"`
-	// 匿名优先（#20）：这次请求不需要登录态能力（纯文本、非思考、无工具、无图）时
-	// 不占用 cookie 账号，走匿名省额度；需要登录才挑号。默认 false。见 modelNeedsLogin。
+	// Anonymous-first (#20): when this request does not need signed-in capabilities (plain text, no
+	// thinking, no tools, no images), do not occupy a cookie account and go anonymous to save quota;
+	// a login is only required when picking an account. Default false. See modelNeedsLogin.
 	AnonFirst bool `json:"anon_first"`
-	// 临时对话（#34）：发请求时塞 inner[45]=1，走 Gemini 网页端原生「临时对话」——
-	// 会话不进账号的会话列表、不用于训练，天然取代 auto_delete_conversation（无需再发删除
-	// RPC）。只登录态有意义（匿名本就不落账号）。与 multi_turn 冲突：multi_turn 开着时不发，
-	// 见 temporaryChatEligible。默认 false。
+	// Temporary chat (#34): set inner[45]=1 on the request to use Gemini web client's native
+	// "temporary chat" — the conversation is not added to the account's conversation list and not
+	// used for training, naturally replacing auto_delete_conversation (no need to send the delete
+	// RPC). Only meaningful when signed in (anonymous never lands on an account anyway). Conflicts
+	// with multi_turn: not sent while multi_turn is on, see temporaryChatEligible. Default false.
 	TemporaryChat bool `json:"temporary_chat"`
-	// 生成图放大（#62）：出图后照网页「下载原图」那样发 rpc c8o8Fe，返回放大版（实测宽高各
-	// 2 倍、JPEG）。要登录态；放大失败退回原来那张，不重新生成。默认 false。
+	// Generated-image upscale (#62): after producing an image, send rpc c8o8Fe like the web's
+	// "download original" and return the upscaled version (2x width and height, JPEG, in practice).
+	// Requires signed-in; on upscale failure falls back to the original image, does not regenerate. Default false.
 	ImageUpscale bool `json:"image_upscale"`
-	// 新协议（#43）：对话改走 processSession（WebChannel）而不是老的 StreamGenerate。后端是同一个，
-	// 只换传输层；老端点还能用，默认 false。多轮续接仍走老端点，见 webchannel.go。
+	// New protocol (#43): conversation goes through processSession (WebChannel) instead of the old
+	// StreamGenerate. The backend is the same, only the transport layer changes; the old endpoint
+	// still works, default false. Multi-turn continuation still uses the old endpoint, see webchannel.go.
 	WebChannel bool `json:"web_channel"`
-	// FirefoxFingerprint 是「浏览器指纹」实验开关（#40 之上）：开 → 强制走 Firefox/Zen 指纹
-	// （TLS profile Firefox_147 + Firefox UA + 去掉 Chromium 专有的 Sec-CH-UA）；关 → 用
-	// Impersonate（默认 Chrome）。直连才是完整 Firefox 指纹，走代理时 TLS 这层仍是 Go 标准库
-	// 的（隧道限制，改不了）。默认 false。见 client.go 的 isFirefoxProfile / effectiveImpersonate。
+	// FirefoxFingerprint is the "browser fingerprint" experimental toggle (on top of #40): on →
+	// force the Firefox/Zen fingerprint (TLS profile Firefox_147 + Firefox UA + drop the
+	// Chromium-specific Sec-CH-UA); off → use Impersonate (default Chrome). Only a direct connection
+	// is the full Firefox fingerprint; over a proxy the TLS layer is still Go's standard library (a
+	// tunnel limitation, cannot be changed). Default false. See isFirefoxProfile / effectiveImpersonate in client.go.
 	FirefoxFingerprint bool `json:"firefox_fingerprint"`
-	// 严格模型校验（#41）：服务端自报的模型跟请求的不一致（额度用完被静默降级）时
-	// 不把降级回答当成功，换号重试，全池降级就回 429。默认 false。见 strict_model.go。
+	// Strict model check (#41): when the server's self-reported model differs from the requested one
+	// (silently downgraded after quota is exhausted), do not count the downgraded answer as success,
+	// switch account and retry; if the whole pool is downgraded, return 429. Default false. See strict_model.go.
 	StrictModel bool `json:"strict_model"`
-	// 被降级的号在该模型上冷却多久（分钟），0 = 不记。网页端用量按 5 小时滚动窗算，默认 300。
+	// How long (minutes) a downgraded account is cooled down on that model, 0 = not recorded. Web usage counts on a 5-hour rolling window, default 300.
 	StrictModelCooldownMin int `json:"strict_model_cooldown_min"`
-	// 流式保活间隔（秒），0 = 关（默认）。见 keepalive.go。
+	// Stream keep-alive interval (seconds), 0 = off (default). See keepalive.go.
 	StreamKeepaliveSec int `json:"stream_keepalive_sec"`
 	// 空闲超时（秒，#81）：上游开流后连续这么多秒一个 chunk 都不来就掐断、当瞬时错误
 	// 重试。0 = 关（默认）。总超时（request_timeout_sec）管不到"首字节到了但之后挂着"，
@@ -101,6 +112,8 @@ func defaultConfig() Config {
 		DefaultModel:   "gemini-3.6-flash",
 		LogRequests:    true,
 		DebugHTTP:      true,
+		LogContent:     true,
+		LogClient:      true,
 		CookieFile:     "",
 		Proxy:          "",
 		Impersonate:    "chrome_146",
@@ -108,24 +121,25 @@ func defaultConfig() Config {
 		AdminToken:     "",
 		AdminEnabled:   true,
 		RetentionDays:  30,
-		// 单出口实测 80-180 次不等（连接策略和出口质量决定），静态 IP 上 188。
-		// RPH 取下沿 80 保守留量；按低速率跑的部署可以调高很多 ——
-		// 10 次/分钟连打 800 次、跨 110 分钟一次没被拦。
+		// A single exit measures anywhere from 80 to 180 (determined by connection strategy and exit
+		// quality), 188 on a static IP. RPH takes the low end of 80 to keep a conservative margin; a
+		// deployment running at a low rate can go much higher — 800 requests at 10/minute across 110
+		// minutes were never blocked.
 		PerIPConcurrent: 5,
 		PerIPRPM:        30,
 		PerIPRPH:        80,
-		// 实测被拦的出口 106-121 分钟自动恢复，冷却取 120 分钟。
+		// A blocked exit recovers automatically in 106-121 minutes in practice, so the cooldown is set to 120 minutes.
 		ProxyCooldownMin: 120,
 		FallbackDirect:   false,
 		FallbackAnon:     false,
 		GeminiBLAuto:     true,
-		// 实测上游的墙在约 13 万 UTF-8 字节：129,950 字节中英文各 3/3 过，
-		// 135,990 字节各 1/3，141,920 字节各 1/3。取 128000 留一点余量。
+		// In practice the upstream wall is at about 130k UTF-8 bytes: 129,950 bytes passed with
+		// Chinese/English at 3/3, 135,990 bytes at 1/3, 141,920 bytes at 1/3. Take 128000 to leave a little margin.
 		MaxPromptBytes:         128000,
 		MultiTurn:              false,
 		AutoDeleteConversation: false,
-		AnonFirst:              false,
-		TemporaryChat:          false,
+		AnonFirst:              true,
+		TemporaryChat:          true,
 		ImageUpscale:           false,
 		WebChannel:             false,
 		FirefoxFingerprint:     false,

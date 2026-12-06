@@ -8,9 +8,10 @@ import (
 	"strings"
 )
 
-// 网页端的「生成式 UI」组件标记。
+// Generative-UI component markup from the web client.
 //
-// 2026-11 起上游在正文里直接写组件标签，网页前端把它们渲染成卡片：
+// Since 2026-11 the upstream writes component tags directly in the body text, and the
+// web frontend renders them as cards:
 //
 //	<Sequence><Step title=… subtitle=…>正文</Step>…</Sequence>          步骤卡片
 //	<Steps><Step …>…</Step>…</Steps>                                     步骤卡片（同上，另一个名字）
@@ -19,13 +20,16 @@ import (
 //	<FollowUp label=… query=…/>                                         单条追问
 //	<TemplateWidget header_title=… templateName="checklist">```json …```</TemplateWidget>  清单
 //
-// 匿名和登录态都会出，模型头下标 8 的旗标怎么填都关不掉，只能在这边转成 Markdown，
-// 否则客户端看到的是一堆裸标签。视频的标题/链接不在标签里，在同一帧的
-// inner[4][0][12][4][N][4][0]（N 对应占位 id 的后缀），闭合标签出现的那一帧里就有。
+// They appear both anonymously and when signed in; the flag at index 8 of the model
+// header can't turn them off no matter how it's set, so we convert them to Markdown here,
+// otherwise the client sees a pile of raw tags. A video's title/link isn't in the tag; it's
+// in the same frame at inner[4][0][12][4][N][4][0] (N is the suffix of the placeholder id),
+// present in the frame where the closing tag appears.
 //
-// 只认行首的已知标签、跳过代码围栏里的内容：用户让模型写 HTML/JSX 时别误伤。
+// Only recognize known tags at the start of a line and skip content inside code fences:
+// don't clobber it when the user asks the model to write HTML/JSX.
 
-// uiVideo 是视频轮播里的一条。
+// uiVideo is one entry in a video carousel.
 type uiVideo struct {
 	Title, URL, Channel string
 }
@@ -41,7 +45,7 @@ var (
 	uiVideoRe = regexp.MustCompile(`^youtube_video_(\d+)$`)
 )
 
-// videosInLine 从一帧里取视频轮播数据，下标对应 youtube_video_N 的 N。
+// videosInLine extracts video carousel data from one frame; the index corresponds to the N in youtube_video_N.
 func videosInLine(line string) [][]uiVideo {
 	inner := innerOfLine(line)
 	cand := jsonIndex(jsonIndex(inner, 4), 0)
@@ -63,7 +67,7 @@ func videosInLine(line string) [][]uiVideo {
 	return out
 }
 
-// innerOfLine 解出 wrb.fr 帧里的 inner 数组，不是内容帧返回 nil。
+// innerOfLine parses the inner array out of a wrb.fr frame; returns nil if it isn't a content frame.
 func innerOfLine(line string) []interface{} {
 	if !strings.Contains(line, `"wrb.fr"`) {
 		return nil
@@ -88,10 +92,12 @@ func jsonIndex(v interface{}, i int) interface{} {
 	return a[i]
 }
 
-// renderUIMarkup 把正文里的组件标签转成 Markdown。
+// renderUIMarkup converts the component tags in the body text to Markdown.
 //
-// final=false 用于流式：没闭合的组件、以及末尾一行可能是组件开头的半截，都从那里截断不输出，
-// 等后续帧补全再渲染。这样每次的输出都是最终输出的前缀，deltaTracker 的前缀 diff 照常成立。
+// final=false is used for streaming: unclosed components, and a possible half component at the
+// start of the last line, are truncated there and not emitted, waiting for later frames to complete
+// before rendering. This way each output is a prefix of the final output, so deltaTracker's prefix
+// diff still holds.
 func renderUIMarkup(text string, videos [][]uiVideo, final bool) string {
 	if !strings.Contains(text, "<") {
 		return text
@@ -113,7 +119,7 @@ func renderUIMarkup(text string, videos [][]uiVideo, final bool) string {
 		}
 		last := i == len(lines)-1
 		if !final && last && uiMaybeOpening(trimmed) {
-			break // 末尾半行，可能是组件开头，等下一帧
+			break // half line at the end, possibly a component start; wait for the next frame
 		}
 		m := uiOpenRe.FindStringSubmatch(trimmed)
 		if m == nil || !uiBlockTags[m[1]] {
@@ -134,21 +140,21 @@ func renderUIMarkup(text string, videos [][]uiVideo, final bool) string {
 		}
 		if end < 0 {
 			if final {
-				out = append(out, line) // 没闭合就原样留下
+				out = append(out, line) // not closed, leave it as is
 				continue
 			}
 			break
 		}
 		body := lines[i+1 : max(end, i+1)]
 		if !uiBlockWellFormed(name, trimmed, body) {
-			// 结构不对（上游中途重启生成时会把半截标签和新回答混在一起）：原样留下，不吞内容
+			// malformed structure (when the upstream restarts generation midway it mixes a half tag with a new answer): leave it as is, don't swallow content
 			out = append(out, lines[i:end+1]...)
 			i = end
 			continue
 		}
 		rendered := renderUIBlock(name, uiAttrs(trimmed), body, videos)
 		if rendered == "" {
-			// 整块丢弃时顺带吞掉后面一个空行，免得留下连续空行
+			// when discarding the whole block, also swallow one trailing blank line to avoid leaving consecutive blank lines
 			if end+1 < len(lines) && strings.TrimSpace(lines[end+1]) == "" && len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
 				end++
 			}
@@ -160,7 +166,7 @@ func renderUIMarkup(text string, videos [][]uiVideo, final bool) string {
 	return strings.Join(out, "\n")
 }
 
-// uiMaybeOpening 判断一行（可能是半截）会不会是已知组件的开头。
+// uiMaybeOpening reports whether a line (possibly a half line) might be the start of a known component.
 func uiMaybeOpening(trimmed string) bool {
 	if !strings.HasPrefix(trimmed, "<") {
 		return false
@@ -169,7 +175,7 @@ func uiMaybeOpening(trimmed string) bool {
 	if k := strings.IndexAny(name, " \t/>"); k >= 0 {
 		return uiBlockTags[name[:k]]
 	}
-	// "<" "<Seq" 这类名字还没写完的
+	// names not fully written yet, like "<" or "<Seq"
 	for tag := range uiBlockTags {
 		if strings.HasPrefix(tag, name) {
 			return true
@@ -186,8 +192,9 @@ func uiAttrs(tagLine string) map[string]string {
 	return attrs
 }
 
-// uiBlockWellFormed 校验组件结构：开标签写在一行里；轮播和追问组每行都是完整的子标签；
-// 步骤组在 <Step>…</Step> 之外只能是空行。不合格的块不渲染。
+// uiBlockWellFormed validates the component structure: the opening tag is on one line; every line
+// in a carousel or elicitations group is a complete child tag; a sequence group may only have blank
+// lines outside <Step>…</Step>. Blocks that don't qualify are not rendered.
 func uiBlockWellFormed(name, open string, body []string) bool {
 	if !strings.HasSuffix(open, ">") {
 		return false
@@ -245,7 +252,7 @@ func renderUIBlock(name string, attrs map[string]string, body []string, videos [
 	return ""
 }
 
-// renderUISequence 把 <Step> 渲染成带序号的粗体小标题 + 正文。
+// renderUISequence renders each <Step> as a numbered bold subheading plus body text.
 func renderUISequence(body []string) string {
 	var parts []string
 	n := 0
@@ -274,7 +281,7 @@ func renderUISequence(body []string) string {
 	return strings.Join(parts, "\n\n")
 }
 
-// renderUICarousel 把视频占位换成链接列表；数据对不上就整块丢掉，不留空标签。
+// renderUICarousel replaces video placeholders with a list of links; if the data doesn't match, the whole block is dropped rather than leaving empty tags.
 func renderUICarousel(body []string, videos [][]uiVideo) string {
 	var items []string
 	for _, l := range body {
@@ -297,7 +304,7 @@ func renderUICarousel(body []string, videos [][]uiVideo) string {
 	return strings.Join(items, "\n")
 }
 
-// renderUITemplate：清单模板的 JSON 转成任务列表，别的模板保留标题和原内容。
+// renderUITemplate: a checklist template's JSON becomes a task list; other templates keep their title and original content.
 func renderUITemplate(attrs map[string]string, body []string) string {
 	head := ""
 	if attrs["header_title"] != "" {
@@ -332,7 +339,7 @@ func renderUITemplate(attrs map[string]string, body []string) string {
 	return strings.TrimSpace(head + raw)
 }
 
-// dedent 去掉各行共同的前导空白。
+// dedent removes the leading whitespace common to all lines.
 func dedent(lines []string) string {
 	common := -1
 	for _, l := range lines {
@@ -358,7 +365,7 @@ func dedent(lines []string) string {
 	return strings.Join(out, "\n")
 }
 
-// renderedTextsInLine 是 textsInLine 加组件渲染、去生图占位链。视频数据只在正文里有轮播时才去解析。
+// renderedTextsInLine is textsInLine plus component rendering and stripping of generated-image placeholder links. Video data is only parsed when the body actually contains a carousel.
 func renderedTextsInLine(line string, final bool) []string {
 	ts := textsInLine(line)
 	var videos [][]uiVideo
@@ -371,15 +378,16 @@ func renderedTextsInLine(line string, final bool) []string {
 	return ts
 }
 
-// 生图回复的正文里带一行 http://googleusercontent.com/image_generation_content/0_N，
-// 是网页前端放图片的占位，打不开。真图我们另行下载附在末尾，这行对客户端只是噪音。
+// The body of an image-generation reply contains a line http://googleusercontent.com/image_generation_content/0_N,
+// a placeholder the web frontend uses to position the image; it isn't openable. We download the real image separately
+// and append it at the end, so this line is just noise to the client.
 var imagePlaceholderRe = regexp.MustCompile(regexp.QuoteMeta(imageGenPlaceholderPrefix) + `\d+(?:_\d+)?[ \t]*\n?`)
 
-// stripImagePlaceholders 去掉正文里的生图占位链，位置不限。
-// final=false 时末尾若是占位链的半截前缀先扣住，免得流式把半条链吐出去。
+// stripImagePlaceholders removes generated-image placeholder links from the body text, wherever they appear.
+// When final=false, if the end is a half prefix of a placeholder link it's held back first, to avoid streaming out half a link.
 func stripImagePlaceholders(text string, final bool) string {
 	if !final {
-		// 占位链一直延伸到末尾时还可能在长（0_ → 0_480），整段扣住
+		// when a placeholder link runs all the way to the end it may still be growing (0_ -> 0_480), hold back the whole segment
 		if i := strings.LastIndex(text, imageGenPlaceholderPrefix); i >= 0 &&
 			strings.Trim(text[i+len(imageGenPlaceholderPrefix):], "0123456789_") == "" {
 			text = text[:i]

@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// 这一组测的是**已经在跑的库升上来会怎样**。判据都围绕一件事：
-// 绝不能让用户原有的代理 / cookie 在升级过程中凭空消失或者被悄悄复制成好几份。
+// This group tests *what happens when an already-running DB is upgraded*. Every check centers on one thing:
+// the user's existing proxies / cookies must never vanish during an upgrade or be silently duplicated into several copies.
 
 func resetSeedState(t *testing.T) {
 	t.Helper()
@@ -32,7 +32,7 @@ func resetSeedState(t *testing.T) {
 	t.Cleanup(clean)
 }
 
-// ── 遗留值的一次性迁移 ──────────────────────────────────────────────────
+// ── One-time migration of legacy values ─────────────────────────────────
 
 func TestMigrateLegacyCookie(t *testing.T) {
 	resetSeedState(t)
@@ -43,23 +43,23 @@ func TestMigrateLegacyCookie(t *testing.T) {
 
 	list := accountList()
 	if len(list) != 1 || list[0].Cookie != raw {
-		t.Fatalf("没搬进池子: %+v", list)
+		t.Fatalf("not moved into the pool: %+v", list)
 	}
-	// 原值留着：回滚到旧版时那条单 cookie 还能用，行为不变
+	// Keep the original value: on rollback to the old version that single cookie still works, behavior unchanged
 	if kvGet("google_cookie") != raw {
-		t.Errorf("不该动 kv 里的原值")
+		t.Errorf("should not touch the original value in kv")
 	}
 
-	// 用户把它从池子里删掉之后，再启动不该复活
+	// After the user deletes it from the pool, a restart should not revive it
 	_ = accountDelete(list[0].ID)
 	seedCookiesFromConfig()
 	if n := len(accountList()); n != 0 {
-		t.Errorf("删掉后又被塞回来了，池子里还有 %d 条", n)
+		t.Errorf("stuffed back in after deletion, pool still has %d entries", n)
 	}
 }
 
-// 缺 SAPISID 的 cookie 也要照收：旧版把它原样当 Cookie 头发出去，能不能用由上游定。
-// 升级不能因为我们新加了校验，就让用户的号悄无声息地退回匿名。
+// Cookies missing SAPISID must still be accepted: the old version sent them as-is in the Cookie header, and upstream decides whether they work.
+// An upgrade must not silently drop a user's account back to anonymous just because we added new validation.
 func TestMigrateLegacyCookieWithoutSAPISID(t *testing.T) {
 	resetSeedState(t)
 	const raw = "SID=only; HSID=x; __Secure-1PSID=z"
@@ -69,38 +69,38 @@ func TestMigrateLegacyCookieWithoutSAPISID(t *testing.T) {
 
 	list := accountList()
 	if len(list) != 1 || list[0].Cookie != raw {
-		t.Fatalf("缺 SAPISID 就被拦下了，用户升级后会变匿名: %+v", list)
+		t.Fatalf("blocked for missing SAPISID, user becomes anonymous after upgrade: %+v", list)
 	}
 	if !hasCookie() {
-		t.Error("池子里有账号，hasCookie 却是 false")
+		t.Error("pool has an account but hasCookie is false")
 	}
-	// 但手工从面板加同样的值仍然要拦——那时用户当场看得到错误提示
+	// But manually adding the same value from the panel must still be blocked -- there the user sees the error on the spot
 	if _, err := accountAdd("手工", raw, ""); err == nil {
-		t.Error("面板手工添加不该放过缺 SAPISID 的 cookie")
+		t.Error("manual panel add should not let a cookie missing SAPISID through")
 	}
 }
 
-// 迁移失败**不能**标记完成，否则用户的 cookie 就永远进不了池子了。
+// A failed migration must *not* be marked done, otherwise the user's cookie can never enter the pool.
 func TestMigrateLegacyCookieBadValueKeepsRetrying(t *testing.T) {
 	resetSeedState(t)
-	// JSON 形式但取不出 cookie 字段：normalizeCookie 判失败
+	// JSON form but no extractable cookie field: normalizeCookie fails
 	mustKV(t, "google_cookie", `{"sapisid":"x"}`)
 
 	seedCookiesFromConfig()
 
 	if n := len(accountList()); n != 0 {
-		t.Fatalf("不该入池，实际 %d 条", n)
+		t.Fatalf("should not enter the pool, actually %d entries", n)
 	}
 	if kvGet(kvLegacyCookieDone) == "1" {
-		t.Error("入池失败却标记了迁移完成，用户的 cookie 从此再没机会进池子")
+		t.Error("marked migration done despite failing to enter the pool; the user's cookie now never gets another chance")
 	}
 	if kvGet("google_cookie") == "" {
-		t.Error("入池失败还把原值清了，等于直接丢数据")
+		t.Error("cleared the original value after failing to enter the pool, which simply loses the data")
 	}
 }
 
-// scheme 大小写不敏感：url.Parse 会把 scheme 转小写，所以 HTTP:// 在 4.0.0
-// 那条不校验的静态代理路径上是能用的，升级时不能被拦下来。
+// scheme is case-insensitive: url.Parse lowercases the scheme, so HTTP:// works on the
+// unvalidated static proxy path in 4.0.0, and must not be blocked on upgrade.
 func TestProxySchemeCaseInsensitive(t *testing.T) {
 	resetSeedState(t)
 	mustKV(t, runtimeConfigKey, `{"proxy":"HTTP://1.2.3.4:8080"}`)
@@ -109,15 +109,15 @@ func TestProxySchemeCaseInsensitive(t *testing.T) {
 
 	list := listProxies()
 	if len(list) != 1 || list[0].URL != "HTTP://1.2.3.4:8080" {
-		t.Fatalf("大写 scheme 被拦了，用户升级后代理不工作: %+v", list)
+		t.Fatalf("uppercase scheme was blocked, proxy stops working after upgrade: %+v", list)
 	}
 }
 
-// 缺 scheme 的值确实会被 proxyCreate 拒收，这里保证拒收时不丢原值、不标记完成。
+// A value missing the scheme is indeed rejected by proxyCreate; this ensures rejection does not lose the original value or mark done.
 //
-// 跟 cookie 那条的处理不同（那边放宽了校验）：`1.2.3.4:8080` 在 4.0.0 上**本来就没生效过**
-// —— url.Parse 对它直接报错（first path segment in URL cannot contain colon），
-// t.Proxy 保持 nil，请求走的是直连。所以拒收它不构成功能回退，不需要放宽。
+// Unlike the cookie case (which relaxed validation): `1.2.3.4:8080` *never worked in the first place* on 4.0.0
+// -- url.Parse errors on it directly (first path segment in URL cannot contain colon),
+// t.Proxy stays nil, and the request goes direct. So rejecting it is not a functional regression and needs no relaxing.
 func TestMigrateLegacyProxyRejectedKeepsRetrying(t *testing.T) {
 	resetSeedState(t)
 	mustKV(t, runtimeConfigKey, `{"proxy":"1.2.3.4:8080","per_ip_rph":80}`)
@@ -125,14 +125,14 @@ func TestMigrateLegacyProxyRejectedKeepsRetrying(t *testing.T) {
 	seedProxiesFromConfig()
 
 	if n := len(listProxies()); n != 0 {
-		t.Fatalf("缺 scheme 的值不该入池，实际 %d 条", n)
+		t.Fatalf("a value missing the scheme should not enter the pool, actually %d entries", n)
 	}
 	if kvGet(kvLegacyProxyDone) == "1" {
-		t.Error("入池失败却标记了迁移完成")
+		t.Error("marked migration done despite failing to enter the pool")
 	}
-	// 原始 runtime_config 一个字都不能动：里面还有别的字段
+	// Not a single character of the original runtime_config may change: it holds other fields too
 	if got := kvGet(runtimeConfigKey); got != `{"proxy":"1.2.3.4:8080","per_ip_rph":80}` {
-		t.Errorf("runtime_config 被改写了: %s", got)
+		t.Errorf("runtime_config was rewritten: %s", got)
 	}
 }
 
@@ -144,51 +144,51 @@ func TestMigrateLegacyProxyOK(t *testing.T) {
 
 	list := listProxies()
 	if len(list) != 1 || list[0].URL != "http://u:p@1.2.3.4:8080" {
-		t.Fatalf("没搬进池子: %+v", list)
+		t.Fatalf("not moved into the pool: %+v", list)
 	}
-	// 迁移不改写 runtime_config —— 少动一次已有数据就少一分写坏别的字段的风险
+	// Migration does not rewrite runtime_config -- each time we leave existing data alone we cut the risk of corrupting another field
 	if got := kvGet(runtimeConfigKey); got != `{"proxy":"http://u:p@1.2.3.4:8080","per_ip_rph":80}` {
-		t.Errorf("runtime_config 被改写了: %s", got)
+		t.Errorf("runtime_config was rewritten: %s", got)
 	}
-	// 幂等：再启动一次不该多出一条
+	// Idempotent: a second startup should not add another entry
 	seedProxiesFromConfig()
 	if n := len(listProxies()); n != 1 {
-		t.Errorf("第二次启动又加了一条，池子里 %d 条", n)
+		t.Errorf("second startup added another entry, pool has %d", n)
 	}
 }
 
-// ── 启动参数的声明式跟随 ────────────────────────────────────────────────
+// ── Declarative following of startup arguments ──────────────────────────
 
-// 改 compose 里的 --proxy 应该是**换掉**那条，不是再加一条。
-// 累积的话旧出口会留在池子里继续 enabled、继续接流量，成了僵尸出口。
+// Changing --proxy in compose should *replace* that entry, not add another.
+// Accumulating would leave the old egress in the pool, still enabled and still taking traffic, becoming a zombie egress.
 func TestSeededProxyReplacedOnChange(t *testing.T) {
 	resetSeedState(t)
 	cfg.Proxy = "http://old:1080"
 	seedProxiesFromConfig()
 	if list := listProxies(); len(list) != 1 || list[0].URL != "http://old:1080" {
-		t.Fatalf("首次播种不对: %+v", list)
+		t.Fatalf("initial seeding wrong: %+v", list)
 	}
 
-	cfg.Proxy = "http://new:1080" // 用户改了 compose 后重启
+	cfg.Proxy = "http://new:1080" // user changed compose and restarted
 	seedProxiesFromConfig()
 
 	list := listProxies()
 	if len(list) != 1 {
-		t.Fatalf("应替换成 1 条，实际 %d 条: %+v", len(list), list)
+		t.Fatalf("should be replaced down to 1 entry, actually %d entries: %+v", len(list), list)
 	}
 	if list[0].URL != "http://new:1080" {
-		t.Errorf("换成了 %s，期望 http://new:1080", list[0].URL)
+		t.Errorf("changed to %s, expected http://new:1080", list[0].URL)
 	}
 
-	// 参数被彻底去掉 → 我们建的那条也撤下
+	// Argument removed entirely → the entry we created is also taken down
 	cfg.Proxy = ""
 	seedProxiesFromConfig()
 	if n := len(listProxies()); n != 0 {
-		t.Errorf("去掉 --proxy 后应撤下，池子里还有 %d 条", n)
+		t.Errorf("should be taken down after removing --proxy, pool still has %d entries", n)
 	}
 }
 
-// 参数没变时完全不碰池子：用户在面板上停用/删除这条记录，说了算。
+// When the argument is unchanged, don't touch the pool at all: the user disabling/deleting this record in the panel has the final say.
 func TestSeededProxyRespectsPanelEdits(t *testing.T) {
 	resetSeedState(t)
 	cfg.Proxy = "http://seed:1080"
@@ -196,21 +196,21 @@ func TestSeededProxyRespectsPanelEdits(t *testing.T) {
 	id := listProxies()[0].ID
 
 	no := false
-	if err := proxyUpdate(id, "", "", &no, nil); err != nil { // 用户在面板停用它
+	if err := proxyUpdate(id, "", "", &no, nil); err != nil { // user disables it in the panel
 		t.Fatal(err)
 	}
-	seedProxiesFromConfig() // 重启
+	seedProxiesFromConfig() // restart
 
 	list := listProxies()
 	if len(list) != 1 {
-		t.Fatalf("不该动池子，实际 %d 条", len(list))
+		t.Fatalf("should not touch the pool, actually %d entries", len(list))
 	}
 	if list[0].Enabled {
-		t.Error("用户停用的记录被重新启用了")
+		t.Error("a record the user disabled was re-enabled")
 	}
 }
 
-// 用户自己已经在面板加了同一个出口时，播种不该再建一条重的。
+// When the user has already added the same egress in the panel, seeding should not create a duplicate.
 func TestSeededProxySkipsExistingURL(t *testing.T) {
 	resetSeedState(t)
 	if _, err := proxyCreate("手工加的", "http://same:1080", 1); err != nil {
@@ -219,12 +219,12 @@ func TestSeededProxySkipsExistingURL(t *testing.T) {
 	cfg.Proxy = "http://same:1080"
 	seedProxiesFromConfig()
 	if n := len(listProxies()); n != 1 {
-		t.Errorf("同一个 URL 被建了 %d 条", n)
+		t.Errorf("the same URL was created %d times", n)
 	}
 }
 
-// --cookie-file 轮换：替换同一条，不能越堆越多。
-// 堆积的死 cookie 仍然 enabled、仍然参与轮转，等于每 N 个请求就有一个注定失败。
+// --cookie-file rotation: replace the same entry, don't let it pile up.
+// Piled-up dead cookies stay enabled and keep participating in rotation, meaning one in every N requests is doomed to fail.
 func TestSeededCookieFileRotates(t *testing.T) {
 	resetSeedState(t)
 	path := filepath.Join(t.TempDir(), "cookie.txt")
@@ -237,27 +237,27 @@ func TestSeededCookieFileRotates(t *testing.T) {
 
 	write("  SAPISID=first; SID=z\n")
 	seedCookiesFromConfig()
-	seedCookiesFromConfig() // 内容没变的第二次启动
+	seedCookiesFromConfig() // second startup with unchanged content
 	list := accountList()
 	if len(list) != 1 {
-		t.Fatalf("内容没变不该重复插，实际 %d 条", len(list))
+		t.Fatalf("unchanged content should not insert again, actually %d entries", len(list))
 	}
 	if list[0].Cookie != "SAPISID=first; SID=z" {
-		t.Errorf("首尾空白没去掉: %q", list[0].Cookie)
+		t.Errorf("leading/trailing whitespace not trimmed: %q", list[0].Cookie)
 	}
 
 	write("SAPISID=rotated; SID=z")
 	seedCookiesFromConfig()
 	list = accountList()
 	if len(list) != 1 {
-		t.Fatalf("轮换后应仍是 1 条，实际 %d 条: %+v", len(list), list)
+		t.Fatalf("after rotation there should still be 1 entry, actually %d entries: %+v", len(list), list)
 	}
 	if list[0].Cookie != "SAPISID=rotated; SID=z" {
-		t.Errorf("没换成新的: %q", list[0].Cookie)
+		t.Errorf("not swapped to the new one: %q", list[0].Cookie)
 	}
 }
 
-// 文件读不到（容器少挂了个卷之类）时保持现状，不能把正在用的 cookie 撤下来。
+// When the file can't be read (e.g. the container didn't mount a volume), keep the status quo; don't take down a cookie in use.
 func TestSeededCookieFileMissingKeepsPool(t *testing.T) {
 	resetSeedState(t)
 	dir := t.TempDir()
@@ -268,19 +268,19 @@ func TestSeededCookieFileMissingKeepsPool(t *testing.T) {
 	cfg.CookieFile = path
 	seedCookiesFromConfig()
 	if len(accountList()) != 1 {
-		t.Fatal("前置条件不成立")
+		t.Fatal("precondition not met")
 	}
 
-	_ = os.Remove(path) // 卷没挂上
+	_ = os.Remove(path) // volume not mounted
 	seedCookiesFromConfig()
 
 	if n := len(accountList()); n != 1 {
-		t.Errorf("文件读不到就把 cookie 撤了，池子里剩 %d 条", n)
+		t.Errorf("took down the cookie just because the file couldn't be read, pool has %d entries left", n)
 	}
 }
 
-// 旧单 cookie 路径吃 JSON 形式，入池前必须归一化成裸 cookie 串，
-// 否则池子里存的是一整段 JSON，SAPISID 提取和后续请求全错。
+// The legacy single-cookie path accepts JSON form; it must be normalized to a bare cookie string before entering the pool,
+// otherwise the pool stores a whole JSON blob and both SAPISID extraction and later requests go wrong.
 func TestMigrateLegacyCookieJSONForm(t *testing.T) {
 	resetSeedState(t)
 	mustKV(t, "google_cookie", `{"cookie":"SAPISID=fromjson; SID=w","sapisid":"fromjson"}`)
@@ -289,29 +289,29 @@ func TestMigrateLegacyCookieJSONForm(t *testing.T) {
 
 	list := accountList()
 	if len(list) != 1 {
-		t.Fatalf("应有 1 条，实际 %d 条", len(list))
+		t.Fatalf("should have 1 entry, actually %d entries", len(list))
 	}
 	if list[0].Cookie != "SAPISID=fromjson; SID=w" {
-		t.Errorf("JSON 没归一化: %q", list[0].Cookie)
+		t.Errorf("JSON not normalized: %q", list[0].Cookie)
 	}
 	if got := extractSAPISID(list[0].Cookie); got != "fromjson" {
-		t.Errorf("入池后取不出 SAPISID: %q", got)
+		t.Errorf("can't extract SAPISID after entering the pool: %q", got)
 	}
 }
 
-// 全新部署：没有任何遗留配置，不该凭空造出账号或代理。
+// Fresh deployment: no legacy config at all, should not conjure up accounts or proxies.
 func TestSeedNoop(t *testing.T) {
 	resetSeedState(t)
 	seedCookiesFromConfig()
 	seedProxiesFromConfig()
 	if n := len(accountList()); n != 0 {
-		t.Errorf("不该新建账号，实际 %d 条", n)
+		t.Errorf("should not create accounts, actually %d entries", n)
 	}
 	if n := len(listProxies()); n != 0 {
-		t.Errorf("不该新建代理，实际 %d 条", n)
+		t.Errorf("should not create proxies, actually %d entries", n)
 	}
 	if hasCookie() {
-		t.Error("池子空时 hasCookie 应为 false")
+		t.Error("hasCookie should be false when the pool is empty")
 	}
 }
 

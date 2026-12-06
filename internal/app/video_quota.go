@@ -68,17 +68,20 @@ func handleAdminVideoQuota(w http.ResponseWriter, r *http.Request) {
 		"accounts":       out,
 		"note":           "Gemini app limits are compute-based: refresh every 5 h, plus an unpublished weekly cap; chats share the budget. Measured ~8 videos per account per window.",
 	}
-	// 统计全靠会话历史：临时对话不进列表、自动删会话会把它删掉，这两种开着时
-	// 本服务生成的视频在历史里看不到，计数会偏少。明说，不让人把 0 当成真没用。
+	// The count relies entirely on conversation history: temporary chats never enter
+	// the list, and auto-delete removes them. When either is on, videos made through
+	// this proxy aren't visible in history and the count runs low. Say so, so nobody
+	// mistakes a 0 for "really none".
 	if temporaryChatEligible() || rtCfg().AutoDeleteConversation {
 		resp["history_incomplete"] = "temporary_chat or auto_delete_conversation is on, so videos made through this proxy are not in the history and are not counted"
 	}
 	writeJSON(w, 200, resp)
 }
 
-// viaSlot 让统计的每一次上游请求都先过 acquireSlot：跟正式请求同一套出口规则
-// （配了代理池就不直连，除非开了 fallback_direct），也记进同一份单 IP 预算。
-// 优先用账号绑的出口；拿不到 slot 就报错，不排队等。
+// viaSlot makes every upstream request the stats path issues go through acquireSlot
+// first: same exit rules as a real request (with a proxy pool configured it won't go
+// direct unless fallback_direct is on), counted against the same per-IP budget.
+// It prefers the account's bound exit; if it can't get a slot it errors instead of queuing.
 func viaSlot(a CookieAccount, fn func(proxyURL string) error) error {
 	p, ok, err := acquireSlot(a.ProxyID)
 	if !ok {
@@ -97,8 +100,9 @@ func videoQuotaFor(a CookieAccount, now time.Time, lookback time.Duration) accou
 		return err
 	})
 	if err != nil {
-		// 只有确实是登录态问题才说 "not signed in"；断网、出口被拦、代理池
-		// 无可用出口照原样报，免得让人去换一个其实没问题的号。
+		// Only say "not signed in" when it's genuinely an auth problem; report network
+		// failures, blocked exits, and an empty proxy pool as-is, so nobody swaps out an
+		// account that is actually fine.
 		q.Status, q.Error = "error", err.Error()
 		if xsrfErrBlamesCookie(err) {
 			q.Error = "not signed in: " + err.Error()

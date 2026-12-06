@@ -7,8 +7,9 @@ import (
 	"testing"
 )
 
-// 带工具调用历史的请求翻成 prompt 后，函数声明、上一轮的调用和工具结果都得在里面，
-// 并且跟 OpenAI 那边同一套 ```tool_call``` 围栏写法。
+// After a request with tool-call history is translated into a prompt, the function declarations,
+// the previous turn's calls, and the tool results must all be in it, using the same ```tool_call```
+// fence form as on the OpenAI side.
 func TestGeminiAPIToMessagesFunctionCalling(t *testing.T) {
 	body := `{
 	  "systemInstruction": {"parts": [{"text": "be brief"}]},
@@ -150,7 +151,7 @@ func TestGenerateContentResponse(t *testing.T) {
 	}
 }
 
-// 没要 includeThoughts 时不回思考摘要；媒体产物走 inlineData，不再拼成 data URL 文本。
+// When includeThoughts is not requested, don't return the thought summary; media artifacts go through inlineData, no longer assembled into data URL text.
 func TestGenerateContentHidesThoughtsAndReturnsInlineData(t *testing.T) {
 	res := &StreamResult{Reasoning: "hidden", Artifacts: []MediaArtifact{{Mime: "image/png", Data: []byte("xyz")}}}
 	stubGeminiCall(t, "![image](data:image/png;base64,eHl6)", nil, res, nil)
@@ -206,7 +207,7 @@ func TestGeminiModelsAndCountTokens(t *testing.T) {
 	}
 }
 
-// stubGeminiStream 模拟上游边出边推：先推思考，再分几段推正文（含工具围栏）。
+// stubGeminiStream simulates the upstream pushing as it generates: first push the thoughts, then push the body in several segments (including tool fences).
 func stubGeminiStream(t *testing.T, reasoning string, deltas []string, err error) {
 	t.Helper()
 	saved := runGeminiCall
@@ -308,7 +309,7 @@ func TestStreamGenerateContentSSEWithFunctionCall(t *testing.T) {
 	}
 }
 
-// 不带 alt=sse 时是一个 JSON 数组；不要 includeThoughts 时思考不出现。
+// Without alt=sse it's a single JSON array; when includeThoughts is not requested, the thoughts don't appear.
 func TestStreamGenerateContentJSONArray(t *testing.T) {
 	stubGeminiStream(t, "secret", []string{"Hel", "lo"}, nil)
 	w := httptest.NewRecorder()
@@ -324,7 +325,7 @@ func TestStreamGenerateContentJSONArray(t *testing.T) {
 }
 
 func TestStreamGenerateContentErrors(t *testing.T) {
-	// 开流前出错：正常的 HTTP 状态码 + Google 错误体。
+	// Error before opening the stream: normal HTTP status code + Google error body.
 	stubGeminiStream(t, "", nil, &ModelDowngradedError{Requested: "3.1 Pro", Reported: "3.5 Flash-Lite"})
 	w := httptest.NewRecorder()
 	handleGeminiModelItem(w, httptest.NewRequest("POST", "/v1beta/models/gemini-3.6-flash:streamGenerateContent?alt=sse",
@@ -332,7 +333,7 @@ func TestStreamGenerateContentErrors(t *testing.T) {
 	if w.Code != 429 || !strings.Contains(w.Body.String(), "RESOURCE_EXHAUSTED") {
 		t.Fatalf("before start: %d %s", w.Code, w.Body)
 	}
-	// 开流后出错：状态码已经是 200，错误作为最后一块发出。
+	// Error after opening the stream: the status code is already 200, so the error is sent as the last chunk.
 	stubGeminiStream(t, "", []string{"partial"}, errMsg("boom"))
 	w = httptest.NewRecorder()
 	handleGeminiModelItem(w, httptest.NewRequest("POST", "/v1beta/models/gemini-3.6-flash:streamGenerateContent?alt=sse",
@@ -343,8 +344,8 @@ func TestStreamGenerateContentErrors(t *testing.T) {
 	}
 }
 
-// google-genai 3.x 默认打 /v1/models/{model}:action，要跟 /v1beta 一样处理；
-// 不带冒号的 /v1/models/{id} 不归 Gemini 接口，照旧 404。
+// google-genai 3.x defaults to hitting /v1/models/{model}:action, which must be handled the same as
+// /v1beta; /v1/models/{id} without a colon doesn't belong to the Gemini interface and still 404s.
 func TestV1GeminiAction(t *testing.T) {
 	stubGeminiCall(t, "hi", nil, &StreamResult{}, nil)
 	body := `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
@@ -356,6 +357,6 @@ func TestV1GeminiAction(t *testing.T) {
 	w = httptest.NewRecorder()
 	handleV1GeminiAction(w, httptest.NewRequest("GET", "/v1/models/gemini-3.6-flash", nil))
 	if w.Code != 404 {
-		t.Fatalf("不带冒号应 404: %d %s", w.Code, w.Body)
+		t.Fatalf("without a colon should 404: %d %s", w.Code, w.Body)
 	}
 }

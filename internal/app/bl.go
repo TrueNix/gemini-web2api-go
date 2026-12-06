@@ -6,42 +6,46 @@ import (
 	"time"
 )
 
-// bl 是上游前端的构建版本号，形如 boq_gemini-web-uiserver_20261007.01_p0，
-// 每个 StreamGenerate 请求都要带。它埋在 /app 页面 HTML 的 "cfb2h" 字段里。
-// （2026-10 上游把服务名从 assistant-bard-web-server 改成了 gemini-web-uiserver，
-// 新旧两个值实测都还能用；校验正则已放宽不钉服务名，见 blValueRe。）
+// bl is the upstream frontend's build version, of the form boq_gemini-web-uiserver_20261007.01_p0,
+// and must be carried on every StreamGenerate request. It's buried in the "cfb2h" field of the /app page HTML.
+// (In 2026-10 the upstream renamed the service from assistant-bard-web-server to gemini-web-uiserver;
+// both old and new values still work in testing, and the validation regex has been loosened to not pin the
+// service name, see blValueRe.)
 //
-// 钉死一个值是能用的 —— 实测落后好几个月的旧值仍然正常。但"仍然可用"不等于"永远可用"，
-// 而这个值一旦被上游弃用，表现是所有请求大面积失败，排查时很难第一时间想到
-// 是个版本号过期了。既然 xsrf.go 本来就在抓 /app 页面，顺手取一下成本几乎为零。
+// Pinning one value works — an old value months behind still worked in testing. But "still works" isn't "works
+// forever", and once this value is deprecated upstream the symptom is widespread failure of all requests, which is
+// hard to immediately trace back to an expired version number. Since xsrf.go already fetches the /app page, grabbing
+// it along the way costs almost nothing.
 var (
 	blMu       sync.RWMutex
-	blFetched  string    // 抓到的最新值，空表示还没抓到
-	blFetchAt  time.Time // 上次抓取尝试的时间（成功失败都记，避免失败时疯狂重试）
-	blFetching bool      // 有一次抓取正在飞
+	blFetched  string    // latest value fetched, empty means not fetched yet
+	blFetchAt  time.Time // time of the last fetch attempt (recorded on both success and failure, to avoid frantic retries on failure)
+	blFetching bool      // a fetch is in flight
 )
 
-// bl 变化的粒度是天，隔几小时看一眼足够。
+// bl changes at a granularity of days, so checking every few hours is enough.
 const blTTL = 6 * time.Hour
 
 var cfb2hRe = regexp.MustCompile(`"cfb2h":"([^"]{10,120})"`)
 
-// blValueRe 卡住形状：boq_<服务名>_<8位日期>.<2位>_p<数字>。
-// 页面上的 cfb2h 理论上就是这个格式，但它是外部输入，直接拿去拼 URL 等于让
-// 上游页面决定我们发什么请求。形状对不上就当没抓到，继续用配置里钉的值 ——
-// 宁可落后，不可乱发。
+// blValueRe locks down the shape: boq_<service name>_<8-digit date>.<2 digits>_p<number>.
+// The cfb2h on the page is in theory exactly this format, but it's external input, and feeding it straight into a URL
+// lets the upstream page decide what requests we send. If the shape doesn't match, treat it as not fetched and keep
+// using the value pinned in the config — better to lag than to send garbage.
 //
-// 服务名那段不钉死（原来钉的是 assistant-bard-web-server）：2026-10 上游把服务
-// 改名成 gemini-web-uiserver，钉死服务名会让自动跟随把新值当"形状不对"拒掉，于是
-// 永远回退到配置里那个旧值。只校验 boq_ 前缀 + 日期.版本_p 后缀这个总体形状，
-// 服务名随它改——够挡住抓错的垃圾，又扛得住改名。
+// The service-name segment isn't pinned (it used to pin assistant-bard-web-server): in 2026-10 the upstream renamed
+// the service to gemini-web-uiserver, and pinning the service name would make auto-follow reject the new value as
+// "wrong shape", thus forever falling back to that old value in the config. Only the overall shape is validated —
+// the boq_ prefix plus the date.version_p suffix — and the service name is free to change, which is enough to block
+// garbage that was fetched wrong while surviving a rename.
 var blValueRe = regexp.MustCompile(`^boq_[a-z0-9-]+_\d{8}\.\d{2}_p\d+$`)
 
-// currentBL 返回这次请求该用的 bl。
+// currentBL returns the bl to use for this request.
 //
-// 不阻塞：过期时只是踢一次后台抓取，本次仍返回当前值。bl 是缓慢变化的版本号，
-// 用旧值最多是落后几个版本（实测落后两个多月仍可用），不值得为它给每个请求
-// 加一次页面抓取的延迟。auto 关掉时永远用配置里的值。
+// Non-blocking: when expired it just kicks off one background fetch and still returns the current value this time. bl
+// is a slowly changing version number, and using an old value means at most lagging a few versions (over two months
+// behind still worked in testing), not worth adding a page-fetch delay to every request. When auto is off it always
+// uses the value from the config.
 func currentBL(proxyURL string) string {
 	pinned := rtCfg().GeminiBL
 	if !rtCfg().GeminiBLAuto {
@@ -54,7 +58,7 @@ func currentBL(proxyURL string) string {
 
 	if !inflight && time.Since(fetchedAt) > blTTL {
 		blMu.Lock()
-		// 双检：并发请求下只放一个 goroutine 去抓。
+		// double check: under concurrent requests let only one goroutine go fetch.
 		if !blFetching && time.Since(blFetchAt) > blTTL {
 			blFetching = true
 			go refreshBL(proxyURL)
@@ -68,28 +72,28 @@ func currentBL(proxyURL string) string {
 	return pinned
 }
 
-// refreshBL 抓一次 /app 把 cfb2h 取出来。匿名抓即可，这个值跟登录态无关。
+// refreshBL fetches /app once and extracts cfb2h. Fetching anonymously is fine; this value is unrelated to login state.
 func refreshBL(proxyURL string) {
 	defer func() {
 		blMu.Lock()
 		blFetching = false
-		blFetchAt = time.Now() // 成功失败都记，失败时也要等满 TTL 再试
+		blFetchAt = time.Now() // recorded on both success and failure; on failure also wait out the full TTL before retrying
 		blMu.Unlock()
 	}()
 
 	body, err := fetchAppPage("", 0, proxyURL)
 	if err != nil {
-		logf("[bl] 抓 /app 失败，继续用当前值: %v", err)
+		logf("[bl] failed to fetch /app, keeping current value: %v", err)
 		return
 	}
 	m := cfb2hRe.FindSubmatch(body)
 	if m == nil {
-		logf("[bl] 页面里没有 cfb2h，继续用当前值")
+		logf("[bl] no cfb2h in page, keeping current value")
 		return
 	}
 	got := string(m[1])
 	if !blValueRe.MatchString(got) {
-		logf("[bl] 抓到的值形状不对，忽略: %q", truncate(got, 60))
+		logf("[bl] fetched value has wrong shape, ignoring: %q", truncate(got, 60))
 		return
 	}
 
@@ -98,6 +102,6 @@ func refreshBL(proxyURL string) {
 	blFetched = got
 	blMu.Unlock()
 	if changed {
-		logf("[bl] 更新为 %s（配置里钉的是 %s）", got, rtCfg().GeminiBL)
+		logf("[bl] updated to %s (config pins %s)", got, rtCfg().GeminiBL)
 	}
 }

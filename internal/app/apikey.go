@@ -103,8 +103,9 @@ func setAPIKey(k string) error {
 
 // requireAPIKey wraps a /v1/* handler with bearer-token auth.
 // Accepts: "Authorization: Bearer xxx" (OpenAI SDK default), "x-api-key: xxx",
-// and Google SDK 的两种写法："x-goog-api-key: xxx" 头或 "?key=xxx" 查询参数
-// （/v1beta 原生 Gemini 接口的客户端只会这么带，不认就一律 401）。
+// and the Google SDK's two forms: the "x-goog-api-key: xxx" header or the "?key=xxx" query
+// parameter (clients of the native /v1beta Gemini interface only send it this way, and
+// anything not recognized gets a blanket 401).
 func requireAPIKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := getAPIKey()

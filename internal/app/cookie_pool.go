@@ -12,11 +12,11 @@ import (
 	"time"
 )
 
-// CookieAccount 是 cookie 池里的一行：一个 Google 登录态账号。
+// CookieAccount is one row in the cookie pool: a Google logged-in account.
 type CookieAccount struct {
 	ID         int64  `json:"id"`
 	Label      string `json:"label"`
-	Cookie     string `json:"cookie"` // 完整串，API 层按需脱敏后再返回
+	Cookie     string `json:"cookie"` // full string; the API layer masks it as needed before returning
 	Status     string `json:"status"`
 	Note       string `json:"note"`
 	CreatedAt  int64  `json:"created_at"`
@@ -24,19 +24,21 @@ type CookieAccount struct {
 	LastOkAt   int64  `json:"last_ok_at"`
 	LastError  string `json:"last_error"`
 	FailCount  int64  `json:"fail_count"`
-	ProxyID    int64  `json:"proxy_id"` // 绑定的出口，0 = 还没绑
-	// AuthUser 是浏览器里多号登录时的账号序号：同一串 cookie 里登着好几个号，
-	// 请求路径带 /u/N 才落到第 N 个号，0 = 默认号（裸路径）。
+	ProxyID    int64  `json:"proxy_id"` // bound exit, 0 = not bound yet
+	// AuthUser is the account index when several accounts are logged in one browser:
+	// a single cookie string holds several accounts, and the request path must carry
+	// /u/N to land on the Nth account; 0 = the default account (bare path).
 	AuthUser int `json:"authuser"`
 }
 
-// splitCookiePairs 把 "k=v; k=v" 拆成键值对。
+// splitCookiePairs splits "k=v; k=v" into key-value pairs.
 //
-// 按 ";" 切再逐段 TrimSpace，不按 "; " 切：从 DevTools 复制出来的串不一定带空格，
-// 而按 "; " 切的话 "SID=a;SAPISID=b" 会整段当成一个键 —— 于是 extractSAPISID
-// 取不到值、不发 Authorization 头、请求被上游当匿名处理，用户毫不知情。
+// Split on ";" and TrimSpace each piece, not on "; ": strings copied from DevTools
+// don't always include the space, and splitting on "; " would treat "SID=a;SAPISID=b"
+// as a single key -- then extractSAPISID gets no value, no Authorization header is
+// sent, the upstream treats the request as anonymous, and the user never notices.
 //
-// 值里可能含 "="（base64 补位），所以只在第一个等号处切。
+// Values may contain "=" (base64 padding), so split only at the first equals sign.
 func splitCookiePairs(cookie string) [][2]string {
 	var out [][2]string
 	for _, p := range strings.Split(cookie, ";") {
@@ -48,7 +50,7 @@ func splitCookiePairs(cookie string) [][2]string {
 	return out
 }
 
-// cookieValue 从一整串 cookie 里取指定名字的值，取不到返回空串。
+// cookieValue reads the value of the named cookie from a full cookie string, empty if absent.
 func cookieValue(cookie, name string) string {
 	for _, kv := range splitCookiePairs(cookie) {
 		if kv[0] == name {
@@ -58,13 +60,14 @@ func cookieValue(cookie, name string) string {
 	return ""
 }
 
-// extractSAPISID 从一整串 cookie 里取 SAPISID 的值，取不到返回空串。
+// extractSAPISID reads the SAPISID value from a full cookie string, empty if absent.
 func extractSAPISID(cookie string) string {
 	return cookieValue(cookie, "SAPISID")
 }
 
-// cookieSubset 只留下指定名字的项，顺序跟原串一致。刷新 1PSIDTS 时不能把整串
-// 都带上：多带 Chrome DBSC / 其它主机的 cookie 实测会让 RotateCookies 回 401。
+// cookieSubset keeps only the named items, in the original order. When refreshing
+// 1PSIDTS you must not send the whole string: in practice, carrying extra Chrome DBSC
+// or other-host cookies makes RotateCookies return 401.
 func cookieSubset(cookie string, names []string) string {
 	want := make(map[string]bool, len(names))
 	for _, n := range names {
@@ -82,7 +85,7 @@ func cookieSubset(cookie string, names []string) string {
 	return strings.Join(parts, "; ")
 }
 
-// cookieNames 返回 cookie 串里出现的所有 cookie 名（顺序保留），供 UI 展示。
+// cookieNames returns all cookie names present in the string (order preserved), for the UI.
 func cookieNames(cookie string) []string {
 	var names []string
 	for _, kv := range splitCookiePairs(cookie) {
@@ -100,47 +103,50 @@ func hasCookieName(cookie, name string) bool {
 	return false
 }
 
-// warnMissingOSID 只记日志不拦。判据（2026-11-21 实测）：去掉 OSID 后 /app 302 到
-// ServiceLogin?osid=1，带上就 200。只验过一个号，所以不硬拦，免得挡掉能用的号。
+// warnMissingOSID only logs, it does not block. Judgement (measured 2026-11-21): dropping OSID
+// makes /app 302 to ServiceLogin?osid=1; with it the request returns 200. Only verified on one
+// account, so this is not a hard block, to avoid rejecting an account that still works.
 func warnMissingOSID(label, cookie string) {
 	if hasCookieName(cookie, "OSID") {
 		return
 	}
-	logf("[cookie] %s 里没有 OSID，gemini.google.com 会跳去登录页；请在 gemini.google.com 页面重新导出", label)
+	logf("[cookie] %s has no OSID; gemini.google.com will redirect to the login page. Re-export the cookie on a gemini.google.com page", label)
 }
 
-// accountAdd 往池里插一条。cookie 必须能取到非空的 SAPISID。
-// 这是面板/API 手工添加走的路，用户当场看得到错误提示，拦下来是对的。
+// accountAdd inserts one row into the pool. The cookie must yield a non-empty SAPISID.
+// This is the manual add path from the panel/API, where the user sees the error on the
+// spot, so rejecting is the right call.
 //
-// 判据是**取不取得到值**，不是"字符串里出没出现过 SAPISID"：后者会把
-// 一份没填的逐项模板（键名在、值全空）放进池子，存成一整段 JSON，
-// 之后每次轮到它都注定失败。
+// The test is **whether a value can be read**, not "whether the string contains SAPISID":
+// the latter would let an unfilled per-field template (keys present, all values empty)
+// into the pool, stored as a whole JSON blob, doomed to fail every time its turn comes.
 func accountAdd(label, cookie, note string) (int64, error) {
-	c, ok := normalizeCookie(cookie, "手工添加的 cookie")
+	c, ok := normalizeCookie(cookie, "manually added cookie")
 	if !ok {
-		return 0, fmt.Errorf("cookie 解析失败：既不是 \"k=v; k=v\" 串，也不是可识别的 JSON")
+		return 0, fmt.Errorf("cookie parse failed: neither a \"k=v; k=v\" string nor recognizable JSON")
 	}
 	if extractSAPISID(c) == "" {
-		return 0, fmt.Errorf("cookie 里没有 SAPISID，多半没复制全（需要 gemini.google.com 下的完整 cookie，至少含 SID / HSID / SSID / APISID / SAPISID / __Secure-1PSID）")
+		return 0, fmt.Errorf("cookie has no SAPISID, likely not copied in full (need the full cookie from gemini.google.com, at least SID / HSID / SSID / APISID / SAPISID / __Secure-1PSID)")
 	}
 	warnMissingOSID(label, c)
 	return accountInsert(label, c, note)
 }
 
-// accountAdopt 是启动时导入既有配置专用的：**不做 SAPISID 检查**。
+// accountAdopt is only for importing existing config at startup: **no SAPISID check**.
 //
-// 判据是「升级不能改变用户已有配置的可用性」。缺 SAPISID 的 cookie 在旧版是被
-// 原样当 Cookie 头发出去的（只是算不出 SAPISIDHASH 授权头），能不能用由上游说了算 ——
-// 不该在升级时被我们新加的校验拦下来，让用户悄无声息地退回匿名。只警告，
-// 健康度会在面板上如实体现。
+// The principle is "an upgrade must not change the usability of a user's existing config".
+// A cookie missing SAPISID was sent as-is in the Cookie header in the old version (it just
+// couldn't compute the SAPISIDHASH auth header), and whether it works is up to the upstream --
+// it shouldn't be blocked by a validation we newly added during an upgrade, silently falling
+// back to anonymous. Only warn; the health status is shown faithfully in the panel.
 func accountAdopt(label, cookie, note string) (int64, error) {
 	cookie, ok := normalizeCookie(cookie, label)
 	if !ok {
-		return 0, fmt.Errorf("cookie 解析失败")
+		return 0, fmt.Errorf("cookie parse failed")
 	}
 	if extractSAPISID(cookie) == "" {
-		logf("[cookie] %s 里没有 SAPISID，算不出 SAPISIDHASH 授权头，可能只当匿名处理；"+
-			"先按原样导入，请到面板核对", label)
+		logf("[cookie] %s has no SAPISID, can't compute the SAPISIDHASH auth header, may be treated as anonymous; "+
+			"imported as-is, please verify in the admin panel", label)
 	}
 	warnMissingOSID(label, cookie)
 	return accountInsert(label, cookie, note)
@@ -149,14 +155,14 @@ func accountAdopt(label, cookie, note string) (int64, error) {
 func accountInsert(label, cookie, note string) (int64, error) {
 	cookie = strings.TrimSpace(cookie)
 	if cookie == "" {
-		return 0, fmt.Errorf("cookie 不能为空")
+		return 0, fmt.Errorf("cookie must not be empty")
 	}
 	return insertID(
 		`INSERT INTO accounts(label, cookie, status, note, created_at) VALUES (?,?,?,?,?)`,
 		strings.TrimSpace(label), cookie, "enabled", strings.TrimSpace(note), time.Now().Unix())
 }
 
-// accountList 返回池里全部账号，按 id 升序。
+// accountList returns all accounts in the pool, ordered by id ascending.
 func accountList() []CookieAccount {
 	rows, err := getDB().Query(
 		`SELECT id, label, cookie, status, note, created_at, last_used_at, last_ok_at, last_error, fail_count, proxy_id, authuser
@@ -177,10 +183,11 @@ func accountList() []CookieAccount {
 	return out
 }
 
-// accountByID 按 id 取一条，取不到返回 nil。
+// accountByID fetches one row by id, nil if not found.
 //
-// 轮转会把新 cookie 写回库里，之后要用**库里那份**继续发请求 —— 手上那个
-// CookieAccount 是轮转之前的快照，接着用等于把刚刷新的值扔掉。
+// Rotation writes the new cookie back to the DB, and subsequent requests must use
+// **the DB copy** -- the CookieAccount in hand is a snapshot from before rotation, and
+// reusing it throws away the value just refreshed.
 func accountByID(id int64) *CookieAccount {
 	var a CookieAccount
 	err := getDB().QueryRow(
@@ -194,41 +201,42 @@ func accountByID(id int64) *CookieAccount {
 	return &a
 }
 
-// accountDelete 删除一条。
+// accountDelete deletes one row.
 func accountDelete(id int64) error {
 	_, err := getDB().Exec(`DELETE FROM accounts WHERE id=?`, id)
 	return err
 }
 
-// accountSetStatus 改状态（enabled / disabled）。
+// accountSetStatus changes the status (enabled / disabled).
 func accountSetStatus(id int64, status string) error {
 	if status != "enabled" && status != "disabled" {
-		return fmt.Errorf("非法状态 %q", status)
+		return fmt.Errorf("invalid status %q", status)
 	}
 	_, err := getDB().Exec(`UPDATE accounts SET status=? WHERE id=?`, status, id)
 	return err
 }
 
-// accountUpdateMeta 改 label / note（不动 cookie 本身）。
+// accountUpdateMeta changes label / note (leaves the cookie itself untouched).
 func accountUpdateMeta(id int64, label, note string) error {
 	_, err := getDB().Exec(`UPDATE accounts SET label=?, note=? WHERE id=?`,
 		strings.TrimSpace(label), strings.TrimSpace(note), id)
 	return err
 }
 
-// maxAuthUser 是账号序号上限。Google 一个浏览器最多同时登 10 个号，序号 0..9。
+// maxAuthUser is the upper bound of the account index. Google allows at most 10 accounts
+// logged in one browser at once, indices 0..9.
 const maxAuthUser = 9
 
-// accountSetAuthUser 改账号序号（/u/N 里的 N）。
+// accountSetAuthUser changes the account index (the N in /u/N).
 func accountSetAuthUser(id int64, n int) error {
 	if n < 0 || n > maxAuthUser {
-		return fmt.Errorf("账号序号要在 0..%d 之间，收到 %d", maxAuthUser, n)
+		return fmt.Errorf("authuser must be between 0..%d, got %d", maxAuthUser, n)
 	}
 	_, err := getDB().Exec(`UPDATE accounts SET authuser=? WHERE id=?`, n, id)
 	return err
 }
 
-// accountCount 返回 (总数, enabled 数)。
+// accountCount returns (total, enabled count).
 func accountCount() (int, int) {
 	var total, enabled int
 	_ = getDB().QueryRow(`SELECT COUNT(*), SUM(CASE WHEN status='enabled' THEN 1 ELSE 0 END) FROM accounts`).
@@ -236,30 +244,32 @@ func accountCount() (int, int) {
 	return total, enabled
 }
 
-// kv 里记迁移/播种状态的键。
+// Keys in kv that record migration/seeding state.
 const (
 	kvLegacyCookieDone = "legacy_single_cookie_migrated"
 	kvSeededCookieID   = "seeded_cookie_id"
 	kvSeededCookieVal  = "seeded_cookie_value"
 )
 
-// seedCookiesFromConfig 把启动参数和历史遗留的单 cookie 并进 cookie 池。
+// seedCookiesFromConfig merges the startup flag and the legacy single cookie into the pool.
 //
-// cookie 原来也有两个入口：cookie 池，和「设置」页那个池空时才用的单 cookie 输入
-// （值存 kv 的 google_cookie，或来自 --cookie-file）。跟静态代理同一个毛病 ——
-// 单 cookie 路径返回的账号 ID 是 0，而 markAccountResult 开头就是 id<=0 直接返回，
-// 于是**健康度一个字都不写**：fail_count 恒为 0、last_ok_at 恒为空，也没有轮转。
+// Cookies used to have two entry points too: the cookie pool, and the single-cookie input
+// on the Settings page used only when the pool is empty (value stored in kv's google_cookie,
+// or from --cookie-file). Same flaw as the static proxy -- the single-cookie path returns
+// account ID 0, and markAccountResult returns immediately on id<=0, so **no health status
+// is written at all**: fail_count stays 0, last_ok_at stays empty, and there is no rotation.
 //
-//   - kv 里的 google_cookie：一次性迁入，用独立标记记"迁过了"，原值不动
-//   - cfg.CookieFile（--cookie-file）：声明式跟随，内容变了替换同一条记录
+//   - kv's google_cookie: one-time migration, marked "done" with a separate flag, original value untouched
+//   - cfg.CookieFile (--cookie-file): declarative follow, replaces the same record when the content changes
 func seedCookiesFromConfig() {
 	migrateLegacyCookie()
 	syncSeededCookieFile()
 }
 
-// migrateLegacyCookie 一次性把 kv 里遗留的单 cookie 搬进池子。
-// 三条保命规则：走 accountAdopt 不做 SAPISID 校验（旧路径不校验，升级不该改变
-// 可用性）、入池成功才标记完成、不去动 kv 里原来的值（回滚到旧版仍可用）。
+// migrateLegacyCookie moves the legacy single cookie in kv into the pool, once.
+// Three safety rules: go through accountAdopt with no SAPISID check (the old path didn't
+// validate, and an upgrade shouldn't change usability); mark done only after a successful
+// insert; don't touch the original value in kv (so a rollback to the old version still works).
 func migrateLegacyCookie() {
 	if kvGet(kvLegacyCookieDone) == "1" {
 		return
@@ -269,34 +279,37 @@ func migrateLegacyCookie() {
 		_ = kvSet(kvLegacyCookieDone, "1")
 		return
 	}
-	cookie, ok := normalizeCookie(raw, "「设置」页的单 cookie")
+	cookie, ok := normalizeCookie(raw, "Settings-page single cookie")
 	if !ok {
 		return
 	}
 	if !poolHasCookie(cookie) {
-		if _, err := accountAdopt("原单 cookie", cookie, "从「设置」页迁入"); err != nil {
-			logf("[cookie] 「设置」页的单 cookie 迁入池子失败，原值保留、下次启动重试: %v", err)
+		if _, err := accountAdopt("legacy single cookie", cookie, "migrated from Settings page"); err != nil {
+			logf("[cookie] failed to migrate the Settings-page single cookie into the pool, keeping original value, will retry next startup: %v", err)
 			return
 		}
-		logf("[cookie] 「设置」页的单 cookie 已迁入 cookie 池")
+		logf("[cookie] Settings-page single cookie migrated into the cookie pool")
 	}
 	_ = kvSet(kvLegacyCookieDone, "1")
 }
 
-// syncSeededCookieFile 让池子里跟着 --cookie-file 走一条记录。
+// syncSeededCookieFile keeps one pool record in sync with --cookie-file.
 //
-// 跟 --proxy 同一套：文件内容变了就撤下旧的那条再建新的，而不是又加一条。
-// 按内容去重挡不住这个 —— 定期轮换 cookie.txt 的部署会一次次往池子里堆死 cookie，
-// 而它们仍然 enabled，仍然参与轮转，于是每 N 个请求就有一个注定失败。
-// 内容没变时完全不碰池子，面板上的增删改停用都以面板为准。
+// Same approach as --proxy: when the file content changes, withdraw the old record and
+// create a new one rather than adding another. Dedup by content doesn't stop this --
+// a deployment that rotates cookie.txt periodically would pile up dead cookies in the pool
+// one after another, still enabled, still in rotation, so one in every N requests is doomed
+// to fail. When the content is unchanged, don't touch the pool at all; add/edit/disable
+// in the panel takes precedence.
 func syncSeededCookieFile() {
 	var cur string
 	if cfg.CookieFile != "" {
 		data, err := os.ReadFile(cfg.CookieFile)
 		if err != nil {
-			// 读不到就当没配过：宁可保持现状，也不能因为容器少挂一个卷
-			// 就把用户在用的 cookie 撤下来。
-			logf("[cookie] 读不了 --cookie-file %s，池子保持不变: %v", cfg.CookieFile, err)
+			// If unreadable, treat it as never configured: better to keep the status quo
+			// than to withdraw a cookie the user is actively using just because a container
+			// forgot to mount a volume.
+			logf("[cookie] can't read --cookie-file %s, pool left unchanged: %v", cfg.CookieFile, err)
 			return
 		}
 		cur = strings.TrimSpace(string(data))
@@ -317,7 +330,7 @@ func syncSeededCookieFile() {
 	if cur == "" {
 		_ = kvSet(kvSeededCookieVal, "")
 		_ = kvSet(kvSeededCookieID, "")
-		logf("[cookie] --cookie-file 已移除，对应的池子记录一并撤下")
+		logf("[cookie] --cookie-file removed, its pool record withdrawn as well")
 		return
 	}
 	if poolHasCookie(cur) {
@@ -325,18 +338,19 @@ func syncSeededCookieFile() {
 		_ = kvSet(kvSeededCookieID, "")
 		return
 	}
-	id, err := accountAdopt("cookie-file", cur, "来自 --cookie-file")
+	id, err := accountAdopt("cookie-file", cur, "from --cookie-file")
 	if err != nil {
-		logf("[cookie] --cookie-file 入池失败: %v", err)
+		logf("[cookie] --cookie-file failed to enter the pool: %v", err)
 		return
 	}
 	_ = kvSet(kvSeededCookieVal, cur)
 	_ = kvSet(kvSeededCookieID, strconv.FormatInt(id, 10))
-	logf("[cookie] --cookie-file 的 cookie 已加入 cookie 池")
+	logf("[cookie] --cookie-file cookie added to the cookie pool")
 }
 
-// dropSeededCookie 撤掉上一次由 --cookie-file 建的那条。
-// 只在内容还是我们写进去的那份时才删——用户在面板改过就说明他接管了。
+// dropSeededCookie withdraws the record created last time by --cookie-file.
+// Delete only while the content is still the one we wrote -- if the user edited it in the
+// panel, that means they took over.
 func dropSeededCookie(prevCookie string) {
 	idStr := kvGet(kvSeededCookieID)
 	if idStr == "" || prevCookie == "" {
@@ -350,7 +364,7 @@ func dropSeededCookie(prevCookie string) {
 		if a.ID == id {
 			if a.Cookie == prevCookie {
 				if err := accountDelete(id); err != nil {
-					logf("[cookie] 撤下旧的 --cookie-file 记录失败: %v", err)
+					logf("[cookie] failed to withdraw the old --cookie-file record: %v", err)
 				}
 			}
 			return
@@ -358,14 +372,15 @@ func dropSeededCookie(prevCookie string) {
 	}
 }
 
-// 面板逐项填写模式列出的 cookie，同时也是拼串时的固定顺序。
-// 顺序必须确定：同一份 cookie 若因键顺序不同拼出两种串，按内容去重就失效了。
+// The cookies listed by the panel's per-field entry mode, which is also the fixed order
+// when assembling the string. The order must be deterministic: if the same cookie produces
+// two different strings because of differing key order, dedup-by-content breaks.
 var cookieTemplateOrder = []string{
 	"SID", "HSID", "SSID", "APISID", "SAPISID", "__Secure-1PSID", "__Secure-1PSIDTS",
 	"OSID",
 }
 
-// normalizeCookie 把各种输入形态归一化成池子要的裸 "k=v; k=v" 串。
+// normalizeCookie normalizes various input shapes into the bare "k=v; k=v" string the pool wants.
 //
 // 吃这几种：
 //   - 裸串，原样返回
@@ -374,7 +389,8 @@ var cookieTemplateOrder = []string{
 //   - 浏览器扩展导出的数组 [{"name":"SID","value":"a","domain":".google.com"},...]
 //     以及 Playwright storageState {"cookies":[...]}，按 domain 过滤到 gemini.google.com
 //
-// 不归一化的话池子里会存进一整段 JSON，SAPISID 提取和后续请求全错。
+// Without normalizing, the pool would store a whole JSON blob, and SAPISID extraction and
+// later requests would all be wrong.
 func normalizeCookie(raw, who string) (string, bool) {
 	raw = strings.TrimSpace(raw)
 	if strings.HasPrefix(raw, "[") {
@@ -390,7 +406,7 @@ func normalizeCookie(raw, who string) (string, bool) {
 	}
 	var m map[string]interface{}
 	if err := json.Unmarshal([]byte(raw), &m); err != nil {
-		logf("[cookie] %s 是 JSON 但解析失败，跳过: %v", who, err)
+		logf("[cookie] %s is JSON but failed to parse, skipping: %v", who, err)
 		return "", false
 	}
 	// Playwright / Puppeteer 的 storageState：{"cookies":[{name,value,domain}...], "origins":[...]}
@@ -420,7 +436,8 @@ func normalizeCookie(raw, who string) (string, bool) {
 			parts = append(parts, k+"="+v)
 		}
 	}
-	// 用户从 DevTools 多复制几项进来不能丢，附在模板字段后面按名字排序
+	// Extra items the user copied from DevTools must not be dropped; append them after the
+	// template fields, sorted by name.
 	var extra []string
 	for k := range m {
 		if !inTemplate[k] && k != "sapisid" && str(k) != "" {
@@ -432,7 +449,7 @@ func normalizeCookie(raw, who string) (string, bool) {
 		parts = append(parts, k+"="+str(k))
 	}
 	if len(parts) == 0 {
-		logf("[cookie] %s 是 JSON 但一项非空值都没有，跳过", who)
+		logf("[cookie] %s is JSON but has no non-empty values, skipping", who)
 		return "", false
 	}
 	return strings.Join(parts, "; "), true
@@ -507,33 +524,40 @@ func poolHasCookie(cookie string) bool {
 	return false
 }
 
-// pickMu 把「SELECT 最久未用的号 + UPDATE 标记它刚用过」串成原子操作。
-// 不加锁时两个并发请求会 SELECT 到同一个"最久未用"的号、各自 UPDATE，于是同一瞬间
-// 双双用它，轮转形同虚设（CLAUDE.md 记的已知缺陷）。本进程内一把锁就够——限流器、
-// 轮转调度、代理池都是进程内状态，这个反代天生单实例，不存在跨进程并发挑号；也就
-// 不必为此上跨方言的事务/行锁（sqlite 无 FOR UPDATE、mysql 无 RETURNING，那条路
-// 全是方言分支）。挑号只是一次极快的 SELECT+UPDATE，串行化的争用可忽略。
+// pickMu makes "SELECT the least-recently-used account + UPDATE to mark it just used" atomic.
+// Without the lock, two concurrent requests would SELECT the same "least recently used"
+// account and each UPDATE it, so both use it at the same instant and rotation is useless
+// (a known defect noted in CLAUDE.md). One in-process lock is enough -- the rate limiter,
+// rotation scheduler, and proxy pool are all in-process state, this proxy is inherently
+// single-instance, and there is no cross-process concurrent picking; so there is no need
+// for a cross-dialect transaction/row lock (sqlite has no FOR UPDATE, mysql has no RETURNING,
+// that path is all dialect branches). Picking is just one very fast SELECT+UPDATE, and the
+// contention from serializing it is negligible.
 var pickMu sync.Mutex
 
-// pickCookieAccount 从池里挑一个 enabled 账号，按 last_used_at 最久优先，
-// 挑中后立刻把 last_used_at 记为现在（下次轮到别人）。池空返回 (nil,false)。
+// pickCookieAccount picks an enabled account from the pool, oldest last_used_at first,
+// and immediately records last_used_at as now (so someone else is next). Empty pool
+// returns (nil,false).
 func pickCookieAccount() (*CookieAccount, bool) {
 	return pickCookieAccountExcept(nil)
 }
 
-// pickCookieAccountExcept 同上，但跳过本次已经试过的账号。
+// pickCookieAccountExcept is the same, but skips accounts already tried this time.
 //
-// 存在的理由：一个 cookie 失效不该让整个请求失败。池子里 2 个号坏 1 个，
-// 轮转会让大约一半请求撞上坏号 —— 表现就是"成功率莫名其妙很低"，而每次失败
-// 看起来都像是上游的问题。
+// Why it exists: one dead cookie shouldn't fail the whole request. With 2 accounts in the
+// pool and 1 broken, rotation makes roughly half the requests hit the broken one -- which
+// looks like "the success rate is inexplicably low", and every failure looks like an
+// upstream problem.
 func pickCookieAccountExcept(skip map[int64]bool) (*CookieAccount, bool) {
 	pickMu.Lock()
 	defer pickMu.Unlock()
-	// 健康的排前面，同样健康的按最久未用轮转。
+	// Healthy accounts come first; equally healthy ones rotate by least-recently-used.
 	//
-	// 不这么排的话坏号会跟好号平起平坐地轮到，而挑到坏号时它没有绑定的出口，
-	// 出口就按"无偏好"选了；等换号换到好号，出口已经定死 —— 于是好号的出口
-	// 粘性被坏号带偏。实测 1 好 2 坏时出口在两个代理间对半分。
+	// Without this ordering, a broken account would get its turn on equal footing with a
+	// good one, and when a broken one is picked it has no bound exit, so the exit is chosen
+	// with "no preference"; by the time we switch to a good account, the exit is already
+	// fixed -- so the good account's exit stickiness gets skewed by the broken one. In
+	// practice, with 1 good and 2 broken, the exit splits evenly across the two proxies.
 	rows, err := getDB().Query(
 		`SELECT id, label, cookie, status, note, created_at, last_used_at, last_ok_at, last_error, fail_count, proxy_id, authuser
 		 FROM accounts WHERE status='enabled' ORDER BY fail_count ASC, last_used_at ASC, id ASC`)
@@ -556,13 +580,14 @@ func pickCookieAccountExcept(skip map[int64]bool) (*CookieAccount, bool) {
 	return nil, false
 }
 
-// markCookieByStatus 按上游返回回写 cookie 健康度。
+// markCookieByStatus writes cookie health back based on the upstream response.
 //
-// 只把明确的鉴权失败（401/403）算作 cookie 的错。网络错误、代理失败、302 → sorry
-// （IP 被 Google 拦）一律不计——实测住宅代理出口退化率高达 75%，把这些算进
-// fail_count 会让它变成代理噪音，好 cookie 会被误伤成"失败最多"。
+// Only an explicit auth failure (401/403) counts as the cookie's fault. Network errors,
+// proxy failures, and 302 -> sorry (IP blocked by Google) are all excluded -- in practice
+// the residential-proxy exit degradation rate is as high as 75%, and counting those into
+// fail_count would turn it into proxy noise, wrongly marking a good cookie as "the most failed".
 //
-// statusCode 为 0 表示压根没拿到响应（网络层失败）。
+// statusCode 0 means no response was received at all (network-layer failure).
 func markCookieByStatus(id int64, statusCode int, errStr string) {
 	switch {
 	case statusCode == 200:
@@ -570,18 +595,20 @@ func markCookieByStatus(id int64, statusCode int, errStr string) {
 	case statusCode == 401 || statusCode == 403:
 		markAccountResult(id, false, errStr)
 	default:
-		// 其余情况责任不在 cookie，不动它的健康度
+		// Otherwise it's not the cookie's fault; leave its health untouched.
 	}
 }
 
-// markAccountResult 请求结束后回写结果：成功清零 fail_count 并记 last_ok_at；
-// 失败累加 fail_count 并记 last_error。
+// markAccountResult writes the result back after a request: on success, zero fail_count
+// and record last_ok_at; on failure, increment fail_count and record last_error.
 //
-// 注意 last_ok_at 的语义是"这个 cookie 参与的请求成功过"，**不等于"cookie 仍然
-// 有效"**：cookie 过期后 Gemini 不报错，只是把你当匿名用户，纯文本请求照样 200。
-// 要真正验有效性，最省事的判据是请求 gemini-4-hydrogen：cookie 有效时服务端回报
-// "4 Hydrogen"，失效时静默降级成 3.5 Flash-Lite。（xsrf.go 取 token 时
-// 若页面里没有 SNlM0e，也会当场判定 cookie 失效。）
+// Note that last_ok_at means "a request involving this cookie succeeded", which **is not
+// the same as "the cookie is still valid"**: once a cookie expires, Gemini doesn't error,
+// it just treats you as anonymous, and plain-text requests still return 200. To truly test
+// validity, the easiest check is to request gemini-4-hydrogen: with a valid cookie the
+// server reports "4 Hydrogen", and when invalid it silently downgrades to 3.5 Flash-Lite.
+// (In xsrf.go, if the page has no SNlM0e when fetching the token, the cookie is also judged
+// invalid on the spot.)
 func markAccountResult(id int64, ok bool, errStr string) {
 	if id <= 0 {
 		return
@@ -598,21 +625,25 @@ func markAccountResult(id int64, ok bool, errStr string) {
 	autoDisableIfDead(id)
 }
 
-// maxCookieAuthFailures 是连续几次鉴权失败之后自动停用账号。
+// maxCookieAuthFailures is how many consecutive auth failures auto-disable an account.
 //
-// 只有 401/403 会累加 fail_count（见 markCookieByStatus），网络错误和被 Google 拦
-// 都不算，所以连着 3 次基本等于 cookie 真的没了。取 3 不取 1：偶发的 XSRF 页面抖动
-// 也会走到这条路上，一次就停用会误伤。
+// Only 401/403 increment fail_count (see markCookieByStatus); network errors and Google
+// blocks don't count, so 3 in a row basically means the cookie is really gone. Use 3 not 1:
+// occasional XSRF page flakiness also takes this path, and disabling on a single one would
+// wrongly penalize a good account.
 const maxCookieAuthFailures = 3
 
-// autoDisableIfDead 把连续失败到头的账号停用。
+// autoDisableIfDead disables an account that has failed consecutively to the limit.
 //
-// 为什么要自动停：挑号是 `ORDER BY fail_count ASC` ——坏号排在最后，但**池子里只剩
-// 坏号时它照样会被选中**，于是每个请求都要把它试一遍才轮到报错。而 fail_count 只有
-// 成功才清零，死号永远不会自己好，等于让每个请求都为它付一次 XSRF 往返。
+// Why auto-disable: picking is `ORDER BY fail_count ASC` -- broken accounts sort last, but
+// **when only broken accounts remain in the pool one is still picked**, so every request
+// has to try it before reaching the error. And fail_count is only cleared on success, so a
+// dead account never recovers on its own, which means every request pays one XSRF round trip
+// for it.
 //
-// 停用而不是删除：cookie 是用户导入的数据，判断可能出错（比如出口连续被拦也可能
-// 表现成鉴权失败），留着让用户在面板上看到并自己决定。
+// Disable rather than delete: the cookie is user-imported data, and the judgment can be
+// wrong (for example, an exit blocked repeatedly can also look like an auth failure), so
+// keep it and let the user see it in the panel and decide.
 func autoDisableIfDead(id int64) {
 	var fails int64
 	var status string
@@ -623,11 +654,11 @@ func autoDisableIfDead(id int64) {
 	}
 	if _, err := getDB().Exec(
 		`UPDATE accounts SET status='disabled' WHERE id=? AND status='enabled'`, id); err == nil {
-		logf("[cookie] 账号 #%d 连续 %d 次鉴权失败，已自动停用", id, fails)
+		logf("[cookie] account #%d failed auth %d times in a row, auto-disabled", id, fails)
 	}
 }
 
-// CookieCheck 是一次 cookie 有效性检测的结果。
+// CookieCheck is the result of one cookie validity check.
 type CookieCheck struct {
 	OK        bool   `json:"ok"`
 	Detail    string `json:"detail"`
@@ -635,64 +666,68 @@ type CookieCheck struct {
 	TookMs    int64  `json:"took_ms"`
 }
 
-// checkAccountCookie 判断一条 cookie 还有没有登录态。
+// checkAccountCookie determines whether a cookie still has a logged-in session.
 //
-// 判据是 /app 页面里有没有 SNlM0e：cookie 失效时 Gemini 不报错，只是把你当匿名
-// 用户，纯文本请求照样 200 —— 所以不能拿"请求成功"当有效性判据。这个页面没有
-// SNlM0e 就说明服务端没认这个登录态。
+// The test is whether the /app page contains SNlM0e: when a cookie is invalid Gemini
+// doesn't error, it just treats you as anonymous, and plain-text requests still return 200
+// -- so "request succeeded" can't be used as the validity test. No SNlM0e on this page
+// means the server didn't recognize the logged-in session.
 //
-// 只抓页面，不发对话，不消耗生成配额。
+// Only fetches the page; sends no conversation and consumes no generation quota.
 func checkAccountCookie(a CookieAccount) CookieCheck {
 	t0 := time.Now()
 	picked, ok, err := acquireSlot(a.ProxyID)
 	if !ok {
-		return CookieCheck{Detail: "拿不到出口：" + err.Error()}
+		return CookieCheck{Detail: "cannot get an exit: " + err.Error()}
 	}
 	defer releaseSlot(picked.ID)
 	proxyURL := picked.URL
 	name := picked.Name
 	if name == "" {
-		name = "直连"
+		name = "direct"
 	}
 
-	// 先作废缓存，否则可能拿到几分钟前的旧结论，检测就没意义了
+	// Invalidate the cache first, otherwise we might get a stale conclusion from a few
+	// minutes ago and the check would be meaningless.
 	invalidateXSRF(a.Cookie)
 	_, err = getXSRF(a.Cookie, a.AuthUser, proxyURL)
 	took := time.Since(t0).Milliseconds()
 	if err != nil {
-		// 断网、被拦这类不是 cookie 的错，不动健康度（也不算成功）
+		// A dropped network or a block isn't the cookie's fault; leave health untouched
+		// (and don't count it as success).
 		if xsrfErrBlamesCookie(err) {
 			markAccountResult(a.ID, false, err.Error())
 		}
 		return CookieCheck{Detail: explainCookieFailure(err), ProxyName: name, TookMs: took}
 	}
 	markAccountResult(a.ID, true, "")
-	detail := "登录态有效"
+	detail := "logged-in session valid"
 	if extractSAPISID(a.Cookie) == "" {
-		detail += "，但缺 SAPISID（算不出授权头，部分接口会被当匿名）"
+		detail += ", but missing SAPISID (cannot compute the auth header, some endpoints treated as anonymous)"
 	}
 	return CookieCheck{OK: true, Detail: detail, ProxyName: name, TookMs: took}
 }
 
-// explainCookieFailure 把底层错误翻成运维看得懂的结论。
+// explainCookieFailure translates a low-level error into a conclusion ops can understand.
 func explainCookieFailure(err error) string {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "no SNlM0e"):
-		return "cookie 已失效：页面能打开但没有登录态，请求会被当匿名处理"
-	// sorry 要排在 302 前面：跳 /sorry 也是 302，那是出口被拦不是 cookie 失效
+		return "cookie expired: the page opens but there is no logged-in session, requests will be treated as anonymous"
+	// sorry must come before 302: a redirect to /sorry is also a 302, but that's the exit
+	// being blocked, not the cookie being invalid.
 	case strings.Contains(msg, "HTTP 429"), strings.Contains(msg, "sorry"):
-		return "出口被上游限流，换个代理再试（不是 cookie 的问题）"
-	case strings.Contains(msg, "缺 OSID"):
-		return "cookie 缺 OSID：gemini.google.com 现在要求这一项，请在 gemini.google.com 页面重新导出"
+		return "exit is rate-limited upstream, try another proxy (not a cookie problem)"
+	case strings.Contains(msg, "missing OSID"):
+		return "cookie is missing OSID: gemini.google.com now requires it, re-export the cookies on a gemini.google.com page"
 	case strings.Contains(msg, "HTTP 302"):
-		return "cookie 无效：被重定向到登录页"
+		return "cookie invalid: redirected to the login page"
 	default:
-		return "检测失败：" + msg
+		return "check failed: " + msg
 	}
 }
 
-// bindAccountProxy 记住这个账号这次用的出口，下次优先复用。
+// bindAccountProxy remembers the exit this account used this time, to prefer reusing it next.
 func bindAccountProxy(accountID, proxyID int64) {
 	if accountID <= 0 {
 		return
@@ -700,7 +735,7 @@ func bindAccountProxy(accountID, proxyID int64) {
 	_, _ = getDB().Exec(`UPDATE accounts SET proxy_id=? WHERE id=?`, proxyID, accountID)
 }
 
-// accountDisplayName 面板/记录里显示的账号名，没填标签就用 #id。
+// accountDisplayName is the account name shown in the panel/records; uses #id when no label is set.
 func accountDisplayName(a *CookieAccount) string {
 	if a.Label != "" {
 		return a.Label
@@ -708,14 +743,16 @@ func accountDisplayName(a *CookieAccount) string {
 	return fmt.Sprintf("#%d", a.ID)
 }
 
-// mergeSetCookie 把响应下发的 Set-Cookie 合并进现有 cookie 串。
+// mergeSetCookie merges the Set-Cookie headers from a response into the existing cookie string.
 //
-// 服务端几乎每个响应都在刷新 SIDCC / __Secure-1PSIDCC / __Secure-3PSIDCC
-// （2 小时抓包里 batchexecute 就刷了 468 次），浏览器收下再带回去。一直发旧值的
-// 客户端会被判定为过期会话 —— 实测不合并的号活一两小时就失效。
+// The server refreshes SIDCC / __Secure-1PSIDCC / __Secure-3PSIDCC on nearly every response
+// (in a 2-hour capture, batchexecute refreshed them 468 times), and the browser takes them
+// and sends them back. A client that keeps sending the old values is judged to have an
+// expired session -- in practice an account that doesn't merge expires within an hour or two.
 //
-// 顺序保持原样、新键追加在后：cookie 顺序本身不影响语义，但保持稳定能让
-// poolHasCookie 那类按内容比对的地方不至于每次都认成新值。
+// Order is preserved and new keys appended at the end: cookie order itself doesn't affect
+// semantics, but keeping it stable keeps content-comparison spots like poolHasCookie from
+// treating it as a new value every time.
 func mergeSetCookie(cookie string, setCookie []string) string {
 	if len(setCookie) == 0 {
 		return cookie
@@ -728,7 +765,7 @@ func mergeSetCookie(cookie string, setCookie []string) string {
 			continue
 		}
 		name, val := first[:i], first[i+1:]
-		// 删除指令（过期时间在过去 + 空值）不能当成新值写进去
+		// A deletion directive (expiry in the past + empty value) must not be written as a new value.
 		if val == "" && strings.Contains(strings.ToLower(sc), "expires=thu, 01 jan 1970") {
 			continue
 		}
@@ -755,11 +792,11 @@ func mergeSetCookie(cookie string, setCookie []string) string {
 	return strings.Join(parts, "; ")
 }
 
-// cookieIdentity 取能代表"这是哪个账号"的那几项。
+// cookieIdentity takes the few items that represent "which account this is".
 //
-// SAPISID 用来算授权头、__Secure-1PSID 是会话主键，两者都不随刷新变化（2 小时
-// 抓包里 0 次变动，变的只有 *SIDCC 和 *SIDTS 那两族）。所以它们变了就说明这份
-// cookie 已经不是原来那个账号了。
+// SAPISID is used to compute the auth header and __Secure-1PSID is the session primary key;
+// neither changes on refresh (0 changes in a 2-hour capture -- only the *SIDCC and *SIDTS
+// families change). So if they change, this cookie is no longer the original account.
 func cookieIdentity(cookie string) string {
 	var sapisid, psid string
 	for _, kv := range splitCookiePairs(cookie) {
@@ -773,12 +810,14 @@ func cookieIdentity(cookie string) string {
 	return sapisid + "|" + psid
 }
 
-// updateAccountCookie 把刷新后的 cookie 写回账号。
+// updateAccountCookie writes the refreshed cookie back to the account.
 //
-// 写之前先比对身份：合并 Set-Cookie 时上游理论上可以把整套会话换掉（比如响应里
-// 带了另一个账号的 SID），照单全收就等于把 A 号的凭据写进 B 号那一行。之后这个号
-// 在面板上显示的还是原来的标签，实际发出去的却是别人的会话，而且**完全静默**。
-// 身份对不上就不写，宁可让这次刷新白费。
+// Compare identity before writing: when merging Set-Cookie, the upstream can in theory swap
+// out the entire session (for example, the response carries another account's SID), and
+// accepting it wholesale would write account A's credentials into account B's row. After
+// that, the account still shows its original label in the panel but actually sends someone
+// else's session, and **completely silently**. If the identity doesn't match, don't write,
+// and let this refresh be wasted instead.
 func updateAccountCookie(id int64, cookie string) {
 	if id <= 0 || cookie == "" {
 		return
@@ -786,19 +825,20 @@ func updateAccountCookie(id int64, cookie string) {
 	var cur string
 	if err := getDB().QueryRow(`SELECT cookie FROM accounts WHERE id=?`, id).Scan(&cur); err == nil {
 		if got, want := cookieIdentity(cookie), cookieIdentity(cur); got != want {
-			logf("[cookie] 账号 #%d 的刷新结果身份对不上，已丢弃不写回", id)
+			logf("[cookie] account #%d refresh result identity mismatch, discarded without writing back", id)
 			return
 		}
 	}
 	_, _ = getDB().Exec(`UPDATE accounts SET cookie=? WHERE id=?`, cookie, id)
 }
 
-// xsrfErrBlamesCookie 判断取 XSRF（抓 /app）失败是不是 cookie 的错。
+// xsrfErrBlamesCookie decides whether a failure to fetch XSRF (fetching /app) is the cookie's fault.
 //
-// 只有这几种算：页面打开了但没有 SNlM0e（被当匿名）、401/403、3xx 跳到
-// accounts.google.com（登录页）。网络层错误（EOF、超时、代理连不上）、跳
-// /sorry、429、5xx 都是出口或上游的问题，算进 fail_count 会让好号在断网或
-// 代理抖动时连续 3 次被自动停用。
+// Only these count: the page opened but has no SNlM0e (treated as anonymous), 401/403, and
+// a 3xx redirect to accounts.google.com (the login page). Network-layer errors (EOF,
+// timeout, proxy unreachable), redirects to /sorry, 429, and 5xx are all exit or upstream
+// problems; counting them into fail_count would auto-disable a good account after 3 in a
+// row during a network drop or proxy flap.
 func xsrfErrBlamesCookie(err error) bool {
 	if err == nil {
 		return false

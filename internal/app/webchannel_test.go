@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// 下行内容消息：X 是老响应的 inner 数组。正文要够长，textsInLine 对太短的行直接跳过。
+// Downstream content message: X is the inner array of the old response. The body must be long enough; textsInLine skips lines that are too short.
 const wcTestText = "伦敦是英国的首都，一座将千年历史与现代文化融合在一起的国际大都市，泰晤士河穿城而过。"
 
 func wcContentPayload(flag string) string {
@@ -18,7 +18,7 @@ func wcContentPayload(flag string) string {
 }
 
 func TestWCReadFrames(t *testing.T) {
-	// 长度按 JS 字符串计，跟 Go 字节数对不上（中文）；解析不能依赖它。
+	// The length is counted as a JS string, which doesn't match Go's byte count (Chinese); parsing must not rely on it.
 	content := wcContentPayload("0")
 	body := "11\n[[1,[\"noop\"]]]" + "999\n[[2," + content + "]]" + "40\n[[3,[[null,null,null,[]]]]]"
 	var ids []int64
@@ -34,32 +34,32 @@ func TestWCReadFrames(t *testing.T) {
 		t.Fatalf("ids = %v", ids)
 	}
 	if evs[0] != (wcEvent{}) {
-		t.Errorf("noop 应该什么都不是: %+v", evs[0])
+		t.Errorf("noop should be nothing: %+v", evs[0])
 	}
 	if !evs[2].End {
-		t.Errorf("[null,null,null,[]] 应该是结束: %+v", evs[2])
+		t.Errorf("[null,null,null,[]] should be the end: %+v", evs[2])
 	}
 	line := evs[1].Line
 	if got := textsInLine(line); len(got) != 1 || got[0] != wcTestText {
-		t.Errorf("包成老格式后取不出正文: %q", got)
+		t.Errorf("could not extract body after wrapping in old format: %q", got)
 	}
 	if m := extractUpstreamModel(line); m != "3.6 Flash" {
-		t.Errorf("取不出模型名: %q", m)
+		t.Errorf("could not extract model name: %q", m)
 	}
 }
 
 func TestWCClassify(t *testing.T) {
 	if ev := wcClassify([]byte(wcContentPayload("1"))); !ev.Done || ev.Line == "" {
-		t.Errorf("flag=1 应该是生成完毕且带正文: %+v", ev)
+		t.Errorf("flag=1 should mean generation done with body: %+v", ev)
 	}
 	if ev := wcClassify([]byte(wcContentPayload("0"))); ev.Done {
-		t.Errorf("flag=0 不该是生成完毕")
+		t.Errorf("flag=0 should not mean generation done")
 	}
 	if ev := wcClassify([]byte(`[[[]]]`)); !ev.Ack {
-		t.Errorf("[[]] 应该是确认: %+v", ev)
+		t.Errorf("[[]] should be an ack: %+v", ev)
 	}
 	if ev := wcClassify([]byte(`["close"]`)); !ev.End {
-		t.Errorf("close 应该是结束")
+		t.Errorf("close should be the end")
 	}
 
 	cases := []struct {
@@ -88,20 +88,20 @@ func TestWCModelHeaderBin(t *testing.T) {
 	}
 }
 
-// 带授权头不带 cookie 服务端判缺凭证，所以没 cookie 时一定不能加授权头。
+// With an auth header but no cookie, the server treats it as missing credentials, so when there's no cookie the auth header must never be added.
 func TestWCHTTPHeadersAuth(t *testing.T) {
 	anon := wcHTTPHeaders("AIzaKEY", wcRequest{HexID: "fbb127bbb056c959", Mode: 1, SAPISID: "x"})
 	if strings.Contains(anon, "Authorization") {
-		t.Errorf("没 cookie 却带了授权头: %q", anon)
+		t.Errorf("no cookie but an auth header was present: %q", anon)
 	}
 	for _, want := range []string{"X-Goog-Api-Key:AIzaKEY\r\n", "x-goog-ext-525001261-bin:", "X-WebChannel-Content-Type:application/json+protobuf\r\n"} {
 		if !strings.Contains(anon, want) {
-			t.Errorf("缺 %q: %q", want, anon)
+			t.Errorf("missing %q: %q", want, anon)
 		}
 	}
 	login := wcHTTPHeaders("AIzaKEY", wcRequest{Cookie: "SAPISID=x", SAPISID: "x", AuthUser: 1})
 	if !strings.Contains(login, "Authorization:SAPISIDHASH ") || !strings.Contains(login, "X-Goog-AuthUser:1\r\n") {
-		t.Errorf("登录态缺授权头或账号序号: %q", login)
+		t.Errorf("logged-in state missing auth header or account index: %q", login)
 	}
 }
 
@@ -109,14 +109,14 @@ func TestWCInnerWithoutPrompt(t *testing.T) {
 	inner := []interface{}{[]interface{}{"hello", 0}, "x"}
 	out := wcInnerWithoutPrompt(inner)
 	if out[0].([]interface{})[0] != "" {
-		t.Errorf("正文槽没清空")
+		t.Errorf("body slot was not cleared")
 	}
 	if inner[0].([]interface{})[0] != "hello" {
-		t.Errorf("改到了原数组")
+		t.Errorf("mutated the original array")
 	}
 }
 
-// 连接失败时错误里不能带 URL 查询串（$httpHeaders 里有 SAPISIDHASH）。直连和代理两条路都测。
+// On connection failure the error must not include the URL query string ($httpHeaders contains SAPISIDHASH). Test both the direct and proxy paths.
 func TestWCSendRedactsURL(t *testing.T) {
 	u := "https://127.0.0.1:1/v1/processSession?VER=8&%24httpHeaders=Authorization%3ASAPISIDHASH+secret123"
 	for _, proxy := range []string{"", "http://127.0.0.1:1"} {

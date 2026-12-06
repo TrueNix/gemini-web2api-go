@@ -5,19 +5,24 @@ import (
 	"time"
 )
 
-// streamKeepalive 在流式请求等上游时定期往连接上写一点客户端会忽略的东西（#70）。
+// streamKeepalive periodically writes something the client ignores onto the connection while
+// a streaming request waits on the upstream (#70).
 //
-// 为什么要：上游出第一个字前我们一个字节都不写，nginx（proxy_read_timeout 默认 60s）、
-// Cloudflare、newapi 这类中间层看连接一直没动静，就自己回 504 把它掐断——我们这边
-// 其实还在等、最后也成功了。
+// Why: before the upstream emits its first character we write not a single byte, and
+// middleware like nginx (proxy_read_timeout defaults to 60s), Cloudflare, and newapi see the
+// connection idle and return a 504 of their own, cutting it off -- when on our side we're
+// actually still waiting and eventually succeed.
 //
-// 代价：开流要先发 200 响应头，之后再失败就改不了状态码，只能在流里报错。所以默认关，
-// 且只在连续空闲满一个间隔才发第一下——秒级就失败的请求（池满、降级、prompt 超长）
-// 照样回正确的 HTTP 状态码，被锁成 200 的只有真正慢的那些。
+// Cost: opening the stream sends the 200 response headers first, and a later failure can't
+// change the status code, only error within the stream. So it's off by default, and sends
+// the first ping only after a full interval of continuous idleness -- requests that fail in
+// seconds (pool full, downgrade, prompt too long) still return the correct HTTP status code,
+// and only the genuinely slow ones get locked into a 200.
 //
-// 并发：ping 在后台 goroutine 里写，正文在请求 goroutine 的 onDelta/onReasoning 里写，
-// 两边都经 mu 串行。调上游返回后必须先 Stop（会等后台退出），之后的收尾和错误处理
-// 回到单 goroutine，不用再加锁。
+// Concurrency: ping is written from a background goroutine, and the body is written from the
+// request goroutine's onDelta/onReasoning, both serialized through mu. After the upstream
+// call returns you must Stop first (which waits for the background to exit), after which the
+// cleanup and error handling return to a single goroutine and need no lock.
 type streamKeepalive struct {
 	mu   sync.Mutex
 	last time.Time
@@ -25,7 +30,8 @@ type streamKeepalive struct {
 	done chan struct{}
 }
 
-// startKeepalive 按 stream_keepalive_sec 起一个保活；设置为 0 时返回 nil（nil 上的方法都是空操作）。
+// startKeepalive starts a keepalive per stream_keepalive_sec; returns nil when set to 0
+// (methods on nil are all no-ops).
 func startKeepalive(ping func()) *streamKeepalive {
 	sec := rtCfg().StreamKeepaliveSec
 	if sec <= 0 {
@@ -61,7 +67,8 @@ func startKeepaliveEvery(interval time.Duration, ping func()) *streamKeepalive {
 	return k
 }
 
-// guard 包住往连接写正文的回调：跟 ping 互斥，并把写入时间算作活动（有正文在流就不用 ping）。
+// guard wraps the callback that writes the body to the connection: mutually exclusive with
+// ping, and counts the write time as activity (if the body is streaming there's no need to ping).
 func (k *streamKeepalive) guard(f func(string)) func(string) {
 	if k == nil || f == nil {
 		return f
@@ -74,7 +81,7 @@ func (k *streamKeepalive) guard(f func(string)) func(string) {
 	}
 }
 
-// Stop 停掉后台并等它退出。可重复调用。
+// Stop stops the background and waits for it to exit. Safe to call repeatedly.
 func (k *streamKeepalive) Stop() {
 	if k == nil {
 		return

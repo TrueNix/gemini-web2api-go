@@ -32,7 +32,7 @@ func TestClassifyVideoTurns(t *testing.T) {
 		t.Fatalf("bad refusal event: %+v", evs[0])
 	}
 
-	// 成品视频：带 response_data 下载链的那一轮（c 参数是含该标记的 base64）。
+	// Finished video: the turn with a response_data download link (the c parameter is base64 containing that marker).
 	c := base64.RawURLEncoding.EncodeToString([]byte("response_data:clip"))
 	ready := []any{[]any{"c_1", "r_4"}, nil, []any{[]any{"a fox"}}, []any{[]any{"rc_44444444",
 		[]any{"Here is your video"},

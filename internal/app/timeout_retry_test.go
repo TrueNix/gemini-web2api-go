@@ -12,8 +12,8 @@ import (
 	tls_client "github.com/bogdanfinn/tls-client"
 )
 
-// 两种 http 客户端在「响应头没等到」和「读 body 读到一半」两处超时，都要认成上游超时；
-// 新协议的超时靠 errUpstreamTimeout 包装；别的失败不算。
+// For both http clients, a timeout at either "response headers never arrived" or "halfway through reading the body"
+// must be recognized as an upstream timeout; the new protocol's timeout is wrapped with errUpstreamTimeout; other failures don't count.
 func TestIsUpstreamTimeout(t *testing.T) {
 	slowHead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(3 * time.Second)
@@ -55,23 +55,23 @@ func TestIsUpstreamTimeout(t *testing.T) {
 		for where, u := range map[string]string{"head": slowHead.URL, "body": slowBody.URL} {
 			err := get(u)
 			if !isUpstreamTimeout(err) {
-				t.Errorf("%s 在 %s 超时没认出来: %T %v", name, where, err, err)
+				t.Errorf("%s timeout at %s not recognized: %T %v", name, where, err, err)
 			}
 		}
 	}
 
 	if !isUpstreamTimeout(fmt.Errorf("processSession 超时（3m0s）: %w", errUpstreamTimeout)) {
-		t.Error("新协议超时没认出来")
+		t.Error("new protocol timeout not recognized")
 	}
 	for _, e := range []error{nil, errUpstreamFailureReply, errors.New("EOF"),
 		fmt.Errorf("upstream returned no content frame (raw 216 bytes)")} {
 		if isUpstreamTimeout(e) {
-			t.Errorf("不该算超时: %v", e)
+			t.Errorf("should not count as a timeout: %v", e)
 		}
 	}
-	// 连不上（拒绝连接）不是超时
+	// can't connect (connection refused) isn't a timeout
 	slowHead.Close()
 	if err := stdGet(slowHead.URL); isUpstreamTimeout(err) {
-		t.Errorf("拒绝连接不该算超时: %v", err)
+		t.Errorf("connection refused should not count as a timeout: %v", err)
 	}
 }

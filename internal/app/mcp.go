@@ -8,20 +8,25 @@ import (
 	"strings"
 )
 
-// MCP（Model Context Protocol）服务器：把 Gemini 网页端的联网搜索暴露成
-// web_search 工具，生图 / 音乐暴露成 generate_image / generate_music，视频暴露成
-// create_video_task / get_video_status（见 mcp_media.go），
-// 供 Claude Desktop / Claude Code / Cursor 等 MCP 客户端调用。
+// MCP (Model Context Protocol) server: exposes the Gemini web frontend's web
+// search as the web_search tool, image / music generation as generate_image /
+// generate_music, and video as create_video_task / get_video_status (see
+// mcp_media.go), for MCP clients like Claude Desktop / Claude Code / Cursor.
 //
-// 传输走 HTTP（Streamable HTTP），挂在后端现有 --port 上的 /mcp，跟 OpenAI 接口
-// 同一个进程、同一个端口——部署成服务器后远程客户端连 URL 就能用，复用现成的
-// 账号池 / 代理池 / 限流。（没做 stdio 那种客户端拉起本地子进程的传输。）
+// Transport is over HTTP (Streamable HTTP), mounted at /mcp on the backend's
+// existing --port, the same process and same port as the OpenAI interface -- once
+// deployed as a server, remote clients just connect to the URL and reuse the
+// existing account pool / proxy pool / rate limiting. (No stdio transport where
+// the client spawns a local subprocess.)
 //
-// 手写 JSON-RPC 2.0 而不引第三方 SDK：协议面很小（initialize / tools/list /
-// tools/call），手写没有依赖、跟单二进制的风格一致。
+// JSON-RPC 2.0 is hand-written rather than pulling in a third-party SDK: the
+// protocol surface is tiny (initialize / tools/list / tools/call), so hand-writing
+// has no dependencies and fits the single-binary style.
 //
-// 搜索走 streamGenerate，白嫖现有的代理池 / 限流 / 重试 / 防封。匿名即可搜，
-// 所以不依赖 cookie 池；媒体工具跟 chat 里的 gemini-image / gemini-music 一样要登录态。
+// Search goes through streamGenerate, piggybacking on the existing proxy pool /
+// rate limiting / retries / anti-block. Searching works anonymously, so it does
+// not depend on the cookie pool; the media tools, like gemini-image / gemini-music
+// in chat, require being logged in.
 
 const mcpProtocolVersion = "2025-06-18"
 
@@ -44,12 +49,14 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-// handleMCPHTTP 是 MCP 的 HTTP 传输（Streamable HTTP），挂在后端 `/mcp` 上，跟
-// OpenAI 接口同一个进程、同一个端口，复用现有的账号池 / 代理池 / 限流。
+// handleMCPHTTP is MCP's HTTP transport (Streamable HTTP), mounted at the
+// backend's `/mcp`, the same process and same port as the OpenAI interface,
+// reusing the existing account pool / proxy pool / rate limiting.
 //
-// 客户端 POST 一条 JSON-RPC 消息，我们回一条 application/json 响应。工具场景是
-// 纯请求-响应，不需要服务端主动推送，所以不开 SSE 流：GET 直接回 405。
-// 通知类（无 id）按规范回 202 空体。
+// The client POSTs a single JSON-RPC message and we reply with a single
+// application/json response. The tool scenario is pure request-response with no
+// need for server-initiated push, so no SSE stream is opened: GET returns 405.
+// Notifications (no id) return 202 with an empty body per spec.
 func handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodOptions:
@@ -59,12 +66,12 @@ func handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	case http.MethodGet:
-		// 不提供服务端主动推送的 SSE 流；规范允许这么回。
+		// No server-initiated SSE stream is provided; the spec permits this.
 		w.Header().Set("Allow", "POST")
 		http.Error(w, "this MCP endpoint is POST-only (no server-initiated stream)", http.StatusMethodNotAllowed)
 		return
 	case http.MethodPost:
-		// 落到下面处理
+		// handled below
 	default:
 		w.Header().Set("Allow", "POST")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -83,7 +90,7 @@ func handleMCPHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := dispatchMCP(&req)
 	if resp == nil {
-		w.WriteHeader(http.StatusAccepted) // 通知：无响应体
+		w.WriteHeader(http.StatusAccepted) // notification: no response body
 		return
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -99,7 +106,7 @@ func writeMCPHTTPError(w http.ResponseWriter, id json.RawMessage, code int, msg 
 }
 
 func dispatchMCP(req *rpcRequest) *rpcResponse {
-	// 没有 id 的是通知（notifications/initialized 等），不回响应。
+	// Messages without an id are notifications (notifications/initialized, etc.); no response.
 	if len(req.ID) == 0 {
 		return nil
 	}
@@ -112,7 +119,7 @@ func dispatchMCP(req *rpcRequest) *rpcResponse {
 
 	switch req.Method {
 	case "initialize":
-		// 回显客户端请求的协议版本（拿不到就用我们支持的）。
+		// Echo back the protocol version the client requested (fall back to ours if absent).
 		ver := mcpProtocolVersion
 		var p struct {
 			ProtocolVersion string `json:"protocolVersion"`
@@ -143,11 +150,11 @@ func dispatchMCP(req *rpcRequest) *rpcResponse {
 		case "web_search":
 			query := strings.TrimSpace(getStr(p.Arguments, "query"))
 			if query == "" {
-				return ok(toolTextError("query 不能为空"))
+				return ok(toolTextError("query must not be empty"))
 			}
 			text, err := mcpWebSearch(query)
 			if err != nil {
-				return ok(toolTextError("搜索失败: " + err.Error()))
+				return ok(toolTextError("search failed: " + err.Error()))
 			}
 			return ok(map[string]interface{}{
 				"content": []interface{}{map[string]interface{}{"type": "text", "text": text}},
@@ -155,7 +162,7 @@ func dispatchMCP(req *rpcRequest) *rpcResponse {
 		case "generate_image", "generate_music":
 			prompt := strings.TrimSpace(getStr(p.Arguments, "prompt"))
 			if prompt == "" {
-				return ok(toolTextError("prompt 不能为空"))
+				return ok(toolTextError("prompt must not be empty"))
 			}
 			model, refs := "gemini-image", mcpStrings(p.Arguments["image_urls"])
 			if p.Name == "generate_music" {
@@ -163,13 +170,13 @@ func dispatchMCP(req *rpcRequest) *rpcResponse {
 			}
 			result, err := mcpGenerateMedia(model, prompt, refs)
 			if err != nil {
-				return ok(toolTextError("生成失败: " + err.Error()))
+				return ok(toolTextError("generation failed: " + err.Error()))
 			}
 			return ok(result)
 		case "create_video_task":
 			result, err := mcpCreateVideo(p.Arguments)
 			if err != nil {
-				return ok(toolTextError("建任务失败: " + err.Error()))
+				return ok(toolTextError("failed to create job: " + err.Error()))
 			}
 			return ok(result)
 		case "get_video_status":
@@ -191,7 +198,7 @@ func dispatchMCP(req *rpcRequest) *rpcResponse {
 	}
 }
 
-// webSearchToolDef 是 web_search 工具的定义（含 JSON Schema）。
+// webSearchToolDef is the definition of the web_search tool (including JSON Schema).
 func webSearchToolDef() map[string]interface{} {
 	return map[string]interface{}{
 		"name": "web_search",
@@ -211,7 +218,7 @@ func webSearchToolDef() map[string]interface{} {
 	}
 }
 
-// mcpWebSearch 执行一次联网搜索，返回"答案 + 来源清单"的文本。
+// mcpWebSearch performs a web search and returns text of "answer + source list".
 func mcpWebSearch(query string) (string, error) {
 	mc, ok := Models[rtCfg().DefaultModel]
 	if !ok || mc.Retired != "" {
@@ -223,7 +230,7 @@ func mcpWebSearch(query string) (string, error) {
 	}
 	text := extractResponseText(res.Raw)
 	if text == "" {
-		return "", fmt.Errorf("上游没有返回内容")
+		return "", fmt.Errorf("upstream returned no content")
 	}
 	sources := extractGrounding(res.Raw)
 	var b strings.Builder

@@ -12,18 +12,19 @@ import (
 	"strings"
 )
 
-// Google 原生 Gemini API 形状的接口（/v1beta/models/...），给只会说 Google 格式的
-// 客户端用：Google 的 genai SDK、Bifrost 等网关的 Google provider。
+// Endpoints shaped like Google's native Gemini API (/v1beta/models/...), for clients that
+// only speak the Google format: Google's genai SDK, the Google provider of gateways like Bifrost.
 //
-// 只做格式翻译：请求翻成 OpenAI messages / tools，走跟 /v1/chat/completions 同一条
-// callGemini 链，结果再翻回 candidates / usageMetadata。function calling 也是同一套
-// ```tool_call``` 围栏（上游没有协议层的工具调用，见 buildPrompt），这里只负责把
-// functionDeclarations / functionCall / functionResponse 跟它互转。
+// Format translation only: the request is translated into OpenAI messages / tools, runs through
+// the same callGemini chain as /v1/chat/completions, and the result is translated back into
+// candidates / usageMetadata. Function calling also uses the same ```tool_call``` fence (upstream
+// has no protocol-level tool calling, see buildPrompt); here we only convert
+// functionDeclarations / functionCall / functionResponse to and from it.
 //
-// generationConfig 里的采样参数（temperature / topP / maxOutputTokens …）上游没有
-// 对应旋钮，收下忽略，跟 OpenAI 那边一致。
+// Sampling params in generationConfig (temperature / topP / maxOutputTokens …) have no
+// corresponding knob upstream, so they are accepted and ignored, same as on the OpenAI side.
 
-// geminiAPIRequest 是 generateContent 请求体里我们用得到的部分。
+// geminiAPIRequest is the part of the generateContent request body that we actually use.
 type geminiAPIRequest struct {
 	Contents          []geminiContent `json:"contents"`
 	SystemInstruction json.RawMessage `json:"systemInstruction"`
@@ -78,8 +79,8 @@ type geminiPart struct {
 	} `json:"functionResponse,omitempty"`
 }
 
-// geminiAPIToMessages 把 Google 请求翻成 OpenAI 的 messages / tools / tool_choice，
-// 后面就能原样交给 messagesToPrompt / collectImages / callGemini。
+// geminiAPIToMessages translates a Google request into OpenAI messages / tools / tool_choice,
+// which can then be passed as-is to messagesToPrompt / collectImages / callGemini.
 func geminiAPIToMessages(req *geminiAPIRequest) ([]map[string]interface{}, []map[string]interface{}, interface{}, error) {
 	var messages []map[string]interface{}
 	if sys := systemInstructionText(req.SystemInstruction); sys != "" {
@@ -106,7 +107,7 @@ func geminiAPIToMessages(req *geminiAPIRequest) ([]map[string]interface{}, []map
 					"function": map[string]interface{}{"name": p.FunctionCall.Name, "arguments": string(args)},
 				})
 			case p.FunctionResponse != nil:
-				// 每个 functionResponse 是一条 tool 消息；一个 content 里可能有好几条（并行调用）。
+				// Each functionResponse is one tool message; a content may hold several (parallel calls).
 				messages = append(messages, map[string]interface{}{
 					"role":         "tool",
 					"tool_call_id": p.FunctionResponse.ID,
@@ -145,7 +146,7 @@ func geminiAPIToMessages(req *geminiAPIRequest) ([]map[string]interface{}, []map
 				}
 				media = append(media, part)
 			case p.Thought:
-				// 历史里回传的思考摘要：不再喂给模型，跟 OpenAI 那边不回传 reasoning_content 一致。
+				// Thought summaries echoed back in history: no longer fed to the model, same as the OpenAI side not sending reasoning_content back.
 			default:
 				if p.Text != "" {
 					texts = append(texts, p.Text)
@@ -165,7 +166,7 @@ func geminiAPIToMessages(req *geminiAPIRequest) ([]map[string]interface{}, []map
 			messages = append(messages, m)
 			continue
 		}
-		// user（以及旧写法里放 functionResponse 的 "function" 角色）。
+		// user (and the legacy "function" role that carried functionResponse).
 		if len(media) > 0 {
 			content := media
 			if text != "" {
@@ -215,8 +216,8 @@ func geminiAPIToMessages(req *geminiAPIRequest) ([]map[string]interface{}, []map
 	return messages, tools, toolChoice, nil
 }
 
-// systemInstructionText 取 systemInstruction 的文字：标准写法是 Content（{parts:[{text}]}），
-// 也兼容直接给字符串。
+// systemInstructionText extracts the text of systemInstruction: the standard form is a Content
+// ({parts:[{text}]}), but a plain string is also accepted.
 func systemInstructionText(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
@@ -238,9 +239,10 @@ func systemInstructionText(raw json.RawMessage) string {
 	return strings.Join(bits, "\n")
 }
 
-// functionResponseText 把 functionResponse.response 转成工具结果文本。
-// 只有一个字符串字段（{"output": "..."} / {"result": "..."} 这类最常见的包法）时取那个
-// 字符串本身，formatToolResult 才认得出里面的退出码；其余原样转 JSON。
+// functionResponseText converts functionResponse.response into tool-result text.
+// When there is a single string field (the most common wrapping, e.g. {"output": "..."} /
+// {"result": "..."}) it takes that string itself, so formatToolResult can recognize the exit
+// code inside it; otherwise it marshals to JSON as-is.
 func functionResponseText(resp interface{}) string {
 	if m, ok := resp.(map[string]interface{}); ok && len(m) == 1 {
 		for _, v := range m {
@@ -256,8 +258,8 @@ func functionResponseText(resp interface{}) string {
 	return string(b)
 }
 
-// mediaPart 按 mime 把图片 / 视频转成 OpenAI content 里的 image_url / video_url。
-// 远程 fileData 只走图片/视频的下载路径，其他类型要用 inlineData 传字节和文件名。
+// mediaPart converts an image / video into the image_url / video_url of OpenAI content by mime.
+// Remote fileData only takes the image/video download path; other types must use inlineData with bytes and a filename.
 func mediaPart(mime, src string) (map[string]interface{}, error) {
 	switch {
 	case strings.HasPrefix(mime, "image/"):
@@ -268,7 +270,7 @@ func mediaPart(mime, src string) (map[string]interface{}, error) {
 	return nil, fmt.Errorf("%s input not supported: remote fileData supports image/* and video/*; use inlineData for other files", mime)
 }
 
-// geminiStatus 把 HTTP 状态码映射成 Google 错误体里的 status 字符串。
+// geminiStatus maps an HTTP status code to the status string in Google's error body.
 func geminiStatus(code int) string {
 	switch code {
 	case 400:
@@ -290,7 +292,7 @@ func writeGeminiError(w http.ResponseWriter, code int, msg string) {
 		"code": code, "message": msg, "status": geminiStatus(code)}})
 }
 
-// writeGeminiCallError 跟 OpenAI 那两条路同一套分流：降级 429、超长 400、限流 429、其余 502。
+// writeGeminiCallError uses the same dispatch as the two OpenAI paths: downgrade 429, too long 400, rate-limited 429, everything else 502.
 func writeGeminiCallError(w http.ResponseWriter, err error) {
 	switch e := err.(type) {
 	case *ModelDowngradedError:
@@ -318,7 +320,7 @@ func geminiModelInfo(name string, c ModelConfig) map[string]interface{} {
 	}
 }
 
-// handleGeminiModels: GET /v1beta/models，跟 /v1/models 同一份清单。
+// handleGeminiModels: GET /v1beta/models, the same list as /v1/models.
 func handleGeminiModels(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "OPTIONS" {
 		handleOptions(w, r)
@@ -341,10 +343,11 @@ func handleGeminiModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]interface{}{"models": models})
 }
 
-// handleV1GeminiAction 把 /v1/models/{model}:{action} 交给 Gemini 接口。google-genai 3.0.0
-// 起，自定义 base_url 时默认 api_version 是 v1，请求打到 /v1/models/…:generateContent
-// 而不是 /v1beta。只接带冒号的动作：不带冒号的 GET /v1/models/{id} 是 OpenAI 的
-// 「查单个模型」形状，两边响应体不同，不混用，照旧 404。
+// handleV1GeminiAction routes /v1/models/{model}:{action} to the Gemini endpoints. Since
+// google-genai 3.0.0, with a custom base_url the default api_version is v1, so requests hit
+// /v1/models/…:generateContent instead of /v1beta. Only actions with a colon are accepted:
+// a colon-less GET /v1/models/{id} is OpenAI's "get one model" shape, whose response body
+// differs, so they are not mixed and it stays a 404.
 func handleV1GeminiAction(w http.ResponseWriter, r *http.Request) {
 	if !strings.Contains(strings.TrimPrefix(r.URL.Path, "/v1/models/"), ":") {
 		writeJSON(w, 404, map[string]string{"error": "not found"})
@@ -353,7 +356,7 @@ func handleV1GeminiAction(w http.ResponseWriter, r *http.Request) {
 	handleGeminiModelItem(w, r)
 }
 
-// handleGeminiModelItem 分发 /v1beta/models/{model}[:action]（以及 /v1/models/{model}:action）。
+// handleGeminiModelItem dispatches /v1beta/models/{model}[:action] (and /v1/models/{model}:action).
 func handleGeminiModelItem(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "OPTIONS" {
 		handleOptions(w, r)
@@ -385,7 +388,7 @@ func handleGeminiModelItem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// parseGeminiRequest 读请求体并翻成 OpenAI messages。出错时已经写好 400。
+// parseGeminiRequest reads the request body and translates it into OpenAI messages. On error it has already written a 400.
 func parseGeminiRequest(w http.ResponseWriter, r *http.Request) (*geminiAPIRequest, []map[string]interface{},
 	[]map[string]interface{}, interface{}, bool) {
 	body, status, err := readAPIBody(w, r)
@@ -406,8 +409,8 @@ func parseGeminiRequest(w http.ResponseWriter, r *http.Request) (*geminiAPIReque
 	return &req, messages, tools, toolChoice, true
 }
 
-// handleGeminiCountTokens: 用跟 usage 同一个 tiktoken 口径数拼好的 prompt。
-// 只是估算——上游没有给 token 数的接口。
+// handleGeminiCountTokens: counts the assembled prompt with the same tiktoken measure as usage.
+// Only an estimate — upstream has no token-count endpoint.
 func handleGeminiCountTokens(w http.ResponseWriter, r *http.Request) {
 	_, messages, tools, toolChoice, ok := parseGeminiRequest(w, r)
 	if !ok {
@@ -417,7 +420,7 @@ func handleGeminiCountTokens(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]interface{}{"totalTokens": countTokens(prompt)})
 }
 
-// geminiTurn 是一次生成的结果，翻成 candidates 用。
+// geminiTurn is the result of one generation, used to build candidates.
 type geminiTurn struct {
 	text      string
 	reasoning string
@@ -425,9 +428,10 @@ type geminiTurn struct {
 	artifacts []MediaArtifact
 }
 
-// newGeminiTurn 从 callGemini 的结果里取出要回给客户端的东西。
-// 媒体模型的产物 callGemini 已经以 data URL 拼进正文（那是给 OpenAI 客户端的写法），
-// 这里改回原生 inlineData：正文重新从 raw 取，产物单独成 part。
+// newGeminiTurn pulls out of the callGemini result what should be returned to the client.
+// For media models callGemini has already spliced the artifacts into the body as data URLs
+// (that is the form for OpenAI clients); here we switch back to native inlineData: the body is
+// re-read from raw, and each artifact becomes its own part.
 func newGeminiTurn(text string, calls []ToolCall, res *StreamResult) geminiTurn {
 	t := geminiTurn{text: text, calls: calls}
 	if res != nil {
@@ -440,7 +444,7 @@ func newGeminiTurn(text string, calls []ToolCall, res *StreamResult) geminiTurn 
 	return t
 }
 
-// callParts 把工具调用翻成 functionCall parts。
+// callParts translates tool calls into functionCall parts.
 func callParts(calls []ToolCall) []interface{} {
 	var parts []interface{}
 	for _, tc := range calls {
@@ -461,7 +465,7 @@ func artifactParts(arts []MediaArtifact) []interface{} {
 	return parts
 }
 
-// geminiUsage 按 Google 的口径：candidatesTokenCount 不含思考，totalTokenCount 含。
+// geminiUsage follows Google's convention: candidatesTokenCount excludes thinking, totalTokenCount includes it.
 func geminiUsage(prompt string, t geminiTurn) map[string]int {
 	in, out := countTokens(prompt), countTokens(t.text)
 	u := map[string]int{"promptTokenCount": in, "candidatesTokenCount": out, "totalTokenCount": in + out}
@@ -481,8 +485,8 @@ func geminiCandidate(parts []interface{}, finish string) map[string]interface{} 
 	return c
 }
 
-// prepareGemini 是 generateContent / streamGenerateContent 共用的前半段：
-// 解析、选模型、收图、拼 prompt。出错时已经写好响应。
+// prepareGemini is the first half shared by generateContent / streamGenerateContent:
+// parse, pick model, collect images, assemble the prompt. On error it has already written the response.
 type geminiCall struct {
 	req          *geminiAPIRequest
 	modelName    string
@@ -530,7 +534,7 @@ func prepareGemini(w http.ResponseWriter, r *http.Request, model string) (*gemin
 		requestScope: conversationRequestScope(r, "", "")}, true
 }
 
-// run 调上游；多轮开关的分流跟 /v1/chat/completions 一致。
+// run calls upstream; the multi-turn toggle dispatch matches /v1/chat/completions.
 func (g *geminiCall) run(onDelta, onReasoning func(string)) (string, []ToolCall, *StreamResult, error) {
 	if rtCfg().MultiTurn && len(g.images) == 0 && g.modelCfg.Tool == 0 {
 		return callGeminiConv(g.messages, g.modelCfg, g.tools, g.toolChoice, onDelta, onReasoning,
@@ -539,7 +543,7 @@ func (g *geminiCall) run(onDelta, onReasoning func(string)) (string, []ToolCall,
 	return callGemini(g.prompt, g.latest, g.modelCfg, g.tools, g.images, onDelta, onReasoning)
 }
 
-// runGeminiCall 是调上游那一步，测试里替换成桩。
+// runGeminiCall is the upstream-call step, replaced with a stub in tests.
 var runGeminiCall = func(g *geminiCall, onDelta, onReasoning func(string)) (string, []ToolCall, *StreamResult, error) {
 	return g.run(onDelta, onReasoning)
 }
@@ -555,15 +559,15 @@ func handleGenerateContent(w http.ResponseWriter, r *http.Request, model string)
 		if _, ok := err.(*ModelDowngradedError); ok {
 			status = 429
 		}
-		recordRequest("gemini.generateContent", g.modelName, g.prompt, "", res, status, err.Error(), false)
+		recordRequest("gemini.generateContent", g.modelName, g.prompt, "", res, status, err.Error(), false, captureClient(r))
 		writeGeminiCallError(w, err)
 		return
 	}
-	recordRequest("gemini.generateContent", g.modelName, g.prompt, text, res, 200, "", false)
+	recordRequest("gemini.generateContent", g.modelName, g.prompt, text, res, 200, "", false, captureClient(r))
 
 	t := newGeminiTurn(text, calls, res)
 	var parts []interface{}
-	// 思考摘要只在客户端要了（thinkingConfig.includeThoughts）时给，跟 Google 一致。
+	// The thought summary is only returned when the client asked for it (thinkingConfig.includeThoughts), same as Google.
 	if t.reasoning != "" && g.req.GenerationConfig.ThinkingConfig.IncludeThoughts {
 		parts = append(parts, map[string]interface{}{"text": t.reasoning, "thought": true})
 	}
@@ -583,16 +587,17 @@ func handleGenerateContent(w http.ResponseWriter, r *http.Request, model string)
 	})
 }
 
-// geminiStream 写 streamGenerateContent 的响应。两种帧格式：
-//   - ?alt=sse：SSE，每块一行 "data: <json>"（SDK 默认就带这个参数）
-//   - 不带：一个 JSON 数组，元素逐块写出（Google REST 的原始写法）
+// geminiStream writes the streamGenerateContent response. Two frame formats:
+//   - ?alt=sse: SSE, one line per chunk "data: <json>" (the SDK adds this param by default)
+//   - without it: a single JSON array, elements written chunk by chunk (Google REST's raw form)
 //
-// 跟 sseWriter 一样第一块才发响应头：开流前出的错还能回正常的 HTTP 状态码。
+// Like sseWriter, the response headers are sent only on the first chunk: errors before the
+// stream opens can still return a normal HTTP status code.
 type geminiStream struct {
 	w       http.ResponseWriter
 	flusher http.Flusher
 	sse     bool
-	n       int // 已写出的块数
+	n       int // number of chunks written so far
 	model   string
 	rid     string
 }
@@ -605,7 +610,7 @@ func (s *geminiStream) write(obj interface{}) {
 		if s.sse {
 			s.w.Header().Set("Content-Type", "text/event-stream")
 			s.w.Header().Set("Cache-Control", "no-cache")
-			s.w.Header().Set("X-Accel-Buffering", "no") // 关掉反代对 SSE 的缓冲，见 sse.go
+			s.w.Header().Set("X-Accel-Buffering", "no") // disable reverse-proxy buffering of SSE, see sse.go
 		} else {
 			s.w.Header().Set("Content-Type", "application/json")
 		}
@@ -645,9 +650,10 @@ func (s *geminiStream) text(d string) {
 	s.chunk([]interface{}{map[string]interface{}{"text": d}}, "", nil)
 }
 
-// ping 保活（见 keepalive.go）：发一块空正文。不用 SSE 注释行，因为这条路还有
-// JSON 数组写法，而且 Google 的 SDK 按行 json 解析 data，注释行会让它解析失败；
-// 空 text 块是合法的 Gemini 响应块，客户端拼接正文时等于没有。
+// ping is keep-alive (see keepalive.go): send a chunk with empty body. It does not use an SSE
+// comment line, because this path also has the JSON-array form, and Google's SDK parses data as
+// line-by-line JSON, so a comment line would make it fail to parse; an empty text chunk is a valid
+// Gemini response chunk and contributes nothing when the client concatenates the body.
 func (s *geminiStream) ping() {
 	s.text("")
 }
@@ -656,7 +662,7 @@ func (s *geminiStream) thought(d string) {
 	s.chunk([]interface{}{map[string]interface{}{"text": d, "thought": true}}, "", nil)
 }
 
-// fail 在已开流后报错：HTTP 状态码改不了了，就把 Google 形状的错误体当最后一块发出去。
+// fail reports an error after the stream has opened: the HTTP status code can no longer change, so send a Google-shaped error body as the final chunk.
 func (s *geminiStream) fail(err error) {
 	s.write(map[string]interface{}{"error": map[string]interface{}{
 		"code": 502, "message": err.Error(), "status": geminiStatus(502)}})
@@ -679,7 +685,7 @@ func handleStreamGenerateContent(w http.ResponseWriter, r *http.Request, model s
 		model: g.modelName, rid: randHex(16)}
 	includeThoughts := g.req.GenerationConfig.ThinkingConfig.IncludeThoughts
 
-	// 带工具时正文过围栏闸门，跟 OpenAI 两条路一样：围栏原文不能推给客户端。
+	// With tools, the body passes through the fence gate, same as both OpenAI paths: the raw fence must not be pushed to the client.
 	var gate *toolFenceGate
 	onDelta := st.text
 	if len(g.tools) > 0 {
@@ -694,13 +700,13 @@ func handleStreamGenerateContent(w http.ResponseWriter, r *http.Request, model s
 	onDelta, onReasoning = ka.guard(onDelta), ka.guard(onReasoning)
 
 	text, calls, res, err := runGeminiCall(g, onDelta, onReasoning)
-	ka.Stop() // 之后的收尾回到单 goroutine 写；Started() 也要在保活停下后再看
+	ka.Stop() // the wrap-up below goes back to single-goroutine writes; Started() must also be checked only after keep-alive has stopped
 	if err != nil {
 		status := 502
 		if _, ok := err.(*ModelDowngradedError); ok {
 			status = 429
 		}
-		recordRequest("gemini.streamGenerateContent", g.modelName, g.prompt, "", res, status, err.Error(), true)
+		recordRequest("gemini.streamGenerateContent", g.modelName, g.prompt, "", res, status, err.Error(), true, captureClient(r))
 		if st.Started() {
 			st.fail(err)
 			return
@@ -708,10 +714,10 @@ func handleStreamGenerateContent(w http.ResponseWriter, r *http.Request, model s
 		writeGeminiCallError(w, err)
 		return
 	}
-	recordRequest("gemini.streamGenerateContent", g.modelName, g.prompt, text, res, 200, "", true)
+	recordRequest("gemini.streamGenerateContent", g.modelName, g.prompt, text, res, 200, "", true, captureClient(r))
 
 	t := newGeminiTurn(text, calls, res)
-	// 补发真流式没推到的尾巴：思考在前、正文在后，保持「先思考后回答」的顺序。
+	// Flush the tail that real streaming did not push: thinking first, body after, keeping the "think first, then answer" order.
 	if includeThoughts && res != nil && t.reasoning != "" {
 		if rest := remainingOf(t.reasoning, res.EmittedReasoning); rest != "" {
 			st.thought(rest)

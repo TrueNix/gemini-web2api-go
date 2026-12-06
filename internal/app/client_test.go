@@ -74,8 +74,9 @@ func TestBrowserHeadersProfileSwitch(t *testing.T) {
 	}
 }
 
-// TestFirefoxFingerprintToggle 锁住实验开关的不变量：开关是独立于 impersonate 字符串的
-// 第二个来源，开着时强制 Firefox（TLS profile 和 header 两层一起），关着时还原成 impersonate。
+// TestFirefoxFingerprintToggle locks the invariant of the experimental toggle: the toggle is a
+// second source independent of the impersonate string; when on it forces Firefox (both the TLS
+// profile and header layers together), when off it reverts to impersonate.
 func TestFirefoxFingerprintToggle(t *testing.T) {
 	old := rtCfg()
 	defer func() {
@@ -84,39 +85,39 @@ func TestFirefoxFingerprintToggle(t *testing.T) {
 		rtMu.Unlock()
 	}()
 
-	// 开关关 + impersonate=chrome_146：全程 Chrome。
+	// toggle off + impersonate=chrome_146: Chrome throughout.
 	rtMu.Lock()
 	rtVal.Impersonate = "chrome_146"
 	rtVal.FirefoxFingerprint = false
 	rtMu.Unlock()
 	if isFirefoxProfile() {
-		t.Error("toggle 关 + chrome_146 不该判定为 Firefox")
+		t.Error("toggle off + chrome_146 should not be judged as Firefox")
 	}
 	if got := effectiveImpersonate(); got != "chrome_146" {
-		t.Errorf("toggle 关时 effectiveImpersonate 应为 chrome_146，得到 %s", got)
+		t.Errorf("effectiveImpersonate should be chrome_146 when toggle is off, got %s", got)
 	}
 
-	// 开关开：即便 impersonate 仍是 chrome_146，也强制 Firefox（TLS profile + header 两层）。
+	// toggle on: even if impersonate is still chrome_146, force Firefox (both TLS profile + header layers).
 	rtMu.Lock()
 	rtVal.FirefoxFingerprint = true
 	rtMu.Unlock()
 	if !isFirefoxProfile() {
-		t.Error("toggle 开时应判定为 Firefox，即使 impersonate=chrome_146")
+		t.Error("should be judged as Firefox when toggle is on, even if impersonate=chrome_146")
 	}
 	if got := effectiveImpersonate(); got != "firefox_147" {
-		t.Errorf("toggle 开时 effectiveImpersonate 应为 firefox_147，得到 %s", got)
+		t.Errorf("effectiveImpersonate should be firefox_147 when toggle is on, got %s", got)
 	}
 	if currentBrowserUA() != FirefoxUA {
-		t.Error("toggle 开时 currentBrowserUA 应为 FirefoxUA")
+		t.Error("currentBrowserUA should be FirefoxUA when toggle is on")
 	}
 	req, _ := http.NewRequest("GET", "https://gemini.google.com/app", nil)
 	req.Header.Set("Sec-CH-UA", "dummy")
 	applyChromeHeaders(req)
 	if req.Header.Get("User-Agent") != FirefoxUA {
-		t.Errorf("toggle 开时应发 FirefoxUA，得到 %s", req.Header.Get("User-Agent"))
+		t.Errorf("should send FirefoxUA when toggle is on, got %s", req.Header.Get("User-Agent"))
 	}
 	if req.Header.Get("Sec-CH-UA") != "" {
-		t.Error("toggle 开时应去掉 Sec-CH-UA")
+		t.Error("should drop Sec-CH-UA when toggle is on")
 	}
 }
 

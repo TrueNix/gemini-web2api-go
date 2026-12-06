@@ -9,16 +9,21 @@ import (
 	"strings"
 )
 
-// keyCookieWants 是判断一条 cookie 是否"复制全了"要看的关键项。
+// keyCookieWants are the key items to check for judging whether a cookie was
+// "copied in full".
 //
-// 抓包实测浏览器每次发往 gemini.google.com 的有 30 个 cookie，其中 16 个是
-// 每请求必带的登录态项。这里只挑最能反映"复制全没全"的几个来展示，不是说
-// 别的不重要 —— 我们把整串原样转发，少一个就是少发一个。
+// Packet capture shows the browser sends 30 cookies to gemini.google.com each
+// time, of which 16 are login-state items sent on every request. We only pick the
+// few that best reflect "copied in full or not" for display; this does not mean
+// the others are unimportant -- we forward the whole string as-is, and one missing
+// is one less sent.
 var keyCookieWants = []string{"SID", "HSID", "SSID", "APISID", "SAPISID",
 	"__Secure-1PSID", "__Secure-1PSIDTS", "__Secure-1PAPISID", "__Secure-1PSIDCC", "OSID"}
 
-// cookieAcctView 是账号的脱敏视图：**不含完整 cookie 值**，只回状态摘要。
-// 凭证没必要从服务端再发回浏览器一次（跟旧 handleAdminCookie 同原则）。
+// cookieAcctView is a redacted view of an account: **does not contain the full
+// cookie value**, only returns a status summary. There is no need to send
+// credentials back from the server to the browser again (same principle as the
+// old handleAdminCookie).
 func cookieAcctView(a CookieAccount) map[string]interface{} {
 	names := cookieNames(a.Cookie)
 	nameSet := map[string]bool{}
@@ -35,13 +40,15 @@ func cookieAcctView(a CookieAccount) map[string]interface{} {
 	if s := extractSAPISID(a.Cookie); len(s) >= 4 {
 		tail = s[len(s)-4:]
 	}
-	// health 是给面板标红用的派生健康度（#18）。判据用 fail_count：markAccountResult
-	// 成功会把它清零、失败才 +1，而且只有 401/403 才算失败（见 markCookieByStatus），
-	// 所以 fail_count>0 就是「当前鉴权在失败」= 多半 cookie 过期了，直接标红提示重导。
-	//   dead     鉴权失败中（红）—— 不管启用还是被自动停用，只要 fail_count>0
-	//   disabled 用户手动停用且没有失败记录（灰）
-	//   unknown  还没成功用过/检测过（待检测）
-	//   ok       在用、没失败（绿）
+	// health is a derived health status used for red-flagging in the panel (#18).
+	// The criterion is fail_count: markAccountResult clears it to zero on success
+	// and only +1 on failure, and only 401/403 counts as a failure (see
+	// markCookieByStatus), so fail_count>0 means "auth is currently failing" =
+	// the cookie has most likely expired; flag it red to prompt re-import.
+	//   dead     auth currently failing (red) -- whether enabled or auto-disabled, as long as fail_count>0
+	//   disabled manually disabled by the user with no failure record (gray)
+	//   unknown  never successfully used/checked yet (pending check)
+	//   ok       in use, no failures (green)
 	health := "ok"
 	switch {
 	case a.FailCount > 0:
@@ -73,7 +80,7 @@ func cookieAcctView(a CookieAccount) map[string]interface{} {
 	}
 }
 
-// handleAdminCookies — GET 列出池 / POST 新增一条。
+// handleAdminCookies — GET lists the pool / POST adds one.
 func handleAdminCookies(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -91,7 +98,7 @@ func handleAdminCookies(w http.ResponseWriter, r *http.Request) {
 			Label  string `json:"label"`
 			Cookie string `json:"cookie"`
 			Note   string `json:"note"`
-			// 浏览器多号登录时的账号序号（/u/N），不传 = 0
+			// Account index for multi-account browser login (/u/N); omitted = 0
 			AuthUser int `json:"authuser"`
 		}
 		body, _ := io.ReadAll(r.Body)
@@ -99,9 +106,9 @@ func handleAdminCookies(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]string{"error": "bad json"})
 			return
 		}
-		// 先校验再插，免得插进去一条序号不合法的半成品
+		// Validate before inserting, to avoid inserting a half-baked row with an invalid index
 		if p.AuthUser < 0 || p.AuthUser > maxAuthUser {
-			writeJSON(w, 400, map[string]string{"error": fmt.Sprintf("账号序号要在 0..%d 之间", maxAuthUser)})
+			writeJSON(w, 400, map[string]string{"error": fmt.Sprintf("authuser must be between 0..%d", maxAuthUser)})
 			return
 		}
 		id, err := accountAdd(p.Label, p.Cookie, p.Note)
@@ -115,7 +122,7 @@ func handleAdminCookies(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		logf("[cookies] 新增账号 #%d label=%q authuser=%d", id, strings.TrimSpace(p.Label), p.AuthUser)
+		logf("[cookies] added account #%d label=%q authuser=%d", id, strings.TrimSpace(p.Label), p.AuthUser)
 		writeJSON(w, 200, map[string]interface{}{"id": id})
 	default:
 		writeJSON(w, 405, map[string]string{"error": "method not allowed"})
@@ -124,9 +131,9 @@ func handleAdminCookies(w http.ResponseWriter, r *http.Request) {
 
 // handleAdminCookieItem — /admin/api/cookies/{id}[/toggle]
 //
-//	DELETE          删除
-//	POST .../toggle 翻转 enabled/disabled
-//	PATCH           改 label / note / status
+//	DELETE          delete
+//	POST .../toggle flip enabled/disabled
+//	PATCH           change label / note / status
 func handleAdminCookieItem(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/admin/api/cookies/")
 	parts := strings.Split(rest, "/")
@@ -150,7 +157,7 @@ func handleAdminCookieItem(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
 		}
-		logf("[cookies] 删除账号 #%d", id)
+		logf("[cookies] deleted account #%d", id)
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	case http.MethodPost:
 		if action == "rotate" {
@@ -161,9 +168,9 @@ func handleAdminCookieItem(w http.ResponseWriter, r *http.Request) {
 						writeJSON(w, 200, map[string]interface{}{"ok": false, "detail": err.Error()})
 						return
 					}
-					detail := "保活成功"
+					detail := "keep-alive succeeded"
 					if len(names) > 0 {
-						detail = "保活成功，刷新了 " + strings.Join(names, ", ")
+						detail = "keep-alive succeeded, refreshed " + strings.Join(names, ", ")
 					}
 					writeJSON(w, 200, map[string]interface{}{
 						"ok": true, "detail": detail, "refreshed": names, "next_sec": int(iv.Seconds())})
@@ -237,7 +244,7 @@ func handleAdminCookieItem(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if p.Label != nil || p.Note != nil {
-			// 只改传了的字段：没传的沿用当前值。
+			// Only change the fields that were sent: unsent ones keep the current value.
 			var curLabel, curNote string
 			for _, a := range accountList() {
 				if a.ID == id {

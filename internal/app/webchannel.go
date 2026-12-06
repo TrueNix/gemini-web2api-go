@@ -21,49 +21,59 @@ import (
 	"github.com/google/uuid"
 )
 
-// 新协议 processSession（Google WebChannel），开关 web_channel。
+// New-protocol processSession (Google WebChannel), toggled by web_channel.
 //
-// 后端没换，换的是传输层：上行发的还是 StreamGenerate 那个 inner 数组，下行帧里装的
-// 还是老响应那套数组（[null,[cid,rid],null,null,[[rc,[正文]…]]…]）。所以这里把下行帧
-// 包成老格式的 wrb.fr 行交给调用方，正文、思考链、模型名、降级判断、媒体取回都原样复用。
+// The backend didn't change, the transport layer did: the upstream still sends the StreamGenerate
+// inner array, and the downstream frames still carry the old response array
+// ([null,[cid,rid],null,null,[[rc,[body]…]]…]). So here we wrap the downstream frames into
+// old-format wrb.fr lines for the caller, and body, reasoning chain, model name, downgrade
+// detection, and media retrieval are all reused as-is.
 //
-// 流程（host 是 geminiweb-pa.clients6.google.com）：
-//  1. 握手 POST count=0：拿 gsessionid（响应头）和 SID（响应体）。鉴权在这一步绑到会话上：
-//     $httpHeaders 里的 API key、模型头、SAPISIDHASH，加上这条请求本身带的 cookie。
-//  2. 下行 GET 长轮询：帧是「长度\n JSON」首尾相接。服务端约 60 秒空闲就关，要带 AID 重连。
-//  3. 上行 POST：ofs=0 发 inner（正文槽留空）；下行回了确认后隔 wcPromptGap 发 ofs=1 正文；
-//     看到「生成完毕」标记后发 ofs=2 收尾，服务端发完剩余帧（标题等）再给结束帧
-//     [null,null,null,[]]。
+// Flow (host is geminiweb-pa.clients6.google.com):
+//  1. Handshake POST count=0: get gsessionid (response header) and SID (response body). Auth is
+//     bound to the session at this step: the API key, model header, and SAPISIDHASH in
+//     $httpHeaders, plus the cookie this request itself carries.
+//  2. Downstream GET long-poll: frames are "length\n JSON" back-to-back. The server closes after
+//     about 60 seconds idle, so reconnect with AID.
+//  3. Upstream POST: ofs=0 sends inner (body slot left empty); after the downstream acks, wait
+//     wcPromptGap then send ofs=1 body; after the "generation done" marker, send ofs=2 to finish,
+//     and the server sends the remaining frames (title etc.) then the end frame [null,null,null,[]].
 //
-// 实测判据（2026-11-02，登录号逐项对照）：
-//   - ofs=2 紧跟正文发：有会话 id 和标题、没有正文——它是收尾信号，必须等生成完毕。
-//   - 握手 $httpHeaders 带 SAPISIDHASH 而握手请求不带 cookie：status 16「缺凭证」。
-//     所以授权头只在有 cookie 时加，cookie 每一步都带。
-//   - 不声明 X-WebChannel-Content-Type: application/json+protobuf：400「Root element must be
-//     a message」，服务端按 proto3 JSON 解析，JSPB 数组被拒。
-//   - GET 不带凭证、不带 SAPISIDHASH 都不影响结果。
-//   - ofs=0 之后立即发正文：多数只回会话 id 和 rid、不生成，见 wcPromptGap。
+// Measured criteria (2026-11-02, item-by-item comparison on a logged-in account):
+//   - Sending ofs=2 right after the body: session id and title present, no body — it's the finish
+//     signal, so you must wait for generation to complete.
+//   - Handshake $httpHeaders carries SAPISIDHASH while the handshake request carries no cookie:
+//     status 16 "missing credential". So the authorization header is only added when a cookie is
+//     present, and the cookie is carried on every step.
+//   - Not declaring X-WebChannel-Content-Type: application/json+protobuf: 400 "Root element must be
+//     a message" — the server parses as proto3 JSON and rejects the JSPB array.
+//   - GET without credentials and without SAPISIDHASH doesn't affect the result.
+//   - Sending the body immediately after ofs=0: mostly returns only session id and rid, no
+//     generation, see wcPromptGap.
 //
-// 覆盖范围：单轮这条路（streamGenerateOnce），实测文本（3.6 Flash / 3.1 Pro / Flash-Lite，
-// 流式和非流式）、看图、生图、匿名都通。多轮续接（conversation.go）仍走老端点。
-// 已知限制：扩展思考没切成功——模型头字段 16 照发，回报仍是「3.1 Pro」而不是「3.1 Pro High」。
-// 音乐、视频没测。
+// Coverage: this single-turn path (streamGenerateOnce) — text (3.6 Flash / 3.1 Pro / Flash-Lite,
+// streaming and non-streaming), image input, image generation, and anonymous all work. Multi-turn
+// continuation (conversation.go) still uses the old endpoint.
+// Known limitation: extended thinking didn't switch on — model header field 16 is sent as usual,
+// but the report still says "3.1 Pro" rather than "3.1 Pro High". Music and video untested.
 const wcEndpoint = "https://geminiweb-pa.clients6.google.com/v1/processSession"
 
-// wcAckWait 是等 ofs=0 确认的上限，到点没等到也照发正文。
+// wcAckWait is the upper bound for waiting on the ofs=0 ack; the body is sent anyway if it's not received by then.
 const wcAckWait = 3 * time.Second
 
-// wcPromptGap 是收到 ofs=0 确认之后、发正文之前再等的时间。
+// wcPromptGap is the time to wait after receiving the ofs=0 ack and before sending the body.
 //
-// 确认只说明收到了，不说明会话准备好了：确认后立即发正文，同一个号连续实测约 6 次只成 1 次，
-// 其余只回会话 id 和 rid、不生成，或回一句通用失败文案；隔 500ms 连续 5 次全成。浏览器在用户
-// 打字时就先发 ofs=0，正文通常隔几秒才到，所以这个间隔本来就在。
+// The ack only means it was received, not that the session is ready: sending the body right after
+// the ack succeeds measured about 1 in 6 times on the same account in a row, the rest returning
+// only session id and rid with no generation, or a generic failure message; with a 500ms gap, 5 in
+// a row all succeed. The browser sends ofs=0 while the user is still typing, and the body usually
+// arrives several seconds later, so this gap is naturally present anyway.
 const wcPromptGap = 500 * time.Millisecond
 
-// wcRequest 是一次新协议请求需要的全部输入。
+// wcRequest is the full input needed for one new-protocol request.
 type wcRequest struct {
-	Inner    []interface{} // ofs=0 发的 inner，正文槽留空
-	Prompt   string        // ofs=1 发的正文
+	Inner    []interface{} // the inner sent at ofs=0, body slot left empty
+	Prompt   string        // the body sent at ofs=1
 	HexID    string
 	Mode     int
 	Think    int
@@ -73,9 +83,9 @@ type wcRequest struct {
 	SourceIP string
 }
 
-// wcStatusError 是服务端在下行帧里给的错误（{"__sm__":{"status":…}}）。
+// wcStatusError is the error the server gives in a downstream frame ({"__sm__":{"status":…}}).
 type wcStatusError struct {
-	Code int // google.rpc.Code（16=UNAUTHENTICATED）或 HTTP 状态码（400）
+	Code int // google.rpc.Code (16=UNAUTHENTICATED) or HTTP status code (400)
 	Msg  string
 }
 
@@ -83,8 +93,9 @@ func (e *wcStatusError) Error() string {
 	return fmt.Sprintf("processSession status %d: %s", e.Code, e.Msg)
 }
 
-// httpStatus 把下行错误映射成 HTTP 状态，给上层重试和 cookie 健康度用。
-// 只有 16（缺凭证/凭证无效）算 cookie 的错；7（没认出 API key）是我们的问题，不能记到号头上。
+// httpStatus maps a downstream error to an HTTP status, for the upper layer's retry and cookie
+// health logic. Only 16 (missing/invalid credential) counts as a cookie error; 7 (API key not
+// recognized) is our problem and must not be charged to the account.
 func (e *wcStatusError) httpStatus() int {
 	switch e.Code {
 	case 16:
@@ -97,7 +108,8 @@ func (e *wcStatusError) httpStatus() int {
 
 // --- API key ---
 
-// 页面 WIZ 里的 d2zJAe。跟登录态无关（匿名页和登录页是同一个），按出口缓存不必要，全局一份。
+// d2zJAe from the page's WIZ. Unrelated to login state (the anonymous page and login page are the
+// same one), so caching per egress is unnecessary; one global copy.
 var wcKeyRe = regexp.MustCompile(`"d2zJAe":"(AIza[0-9A-Za-z_-]{35})"`)
 
 const wcKeyTTL = 6 * time.Hour
@@ -117,25 +129,26 @@ func webChannelAPIKey(proxyURL string) (string, error) {
 	body, err := fetchAppPage("", 0, proxyURL)
 	if err != nil {
 		if wcKey != "" {
-			return wcKey, nil // 抓页失败先用旧的，key 很少变
+			return wcKey, nil // page fetch failed, use the old one; the key rarely changes
 		}
-		return "", fmt.Errorf("取 processSession API key: %w", err)
+		return "", fmt.Errorf("fetch processSession API key: %w", err)
 	}
 	m := wcKeyRe.FindSubmatch(body)
 	if m == nil {
 		if wcKey != "" {
 			return wcKey, nil
 		}
-		return "", errors.New("取 processSession API key: 页面里没有 d2zJAe")
+		return "", errors.New("fetch processSession API key: no d2zJAe in page")
 	}
 	wcKey, wcKeyAt = string(m[1]), time.Now()
 	return wcKey, nil
 }
 
-// --- 请求头 ---
+// --- request headers ---
 
-// wcModelHeaderBin 是 x-goog-ext-525001261-jspb 的 proto 版：JSPB 数组下标 n ↔ proto 字段 n+1。
-// 字段 1=1、5=hex、15=mode、16=think。跟老协议一样，服务端选模型认这个头不认 payload。
+// wcModelHeaderBin is the proto version of x-goog-ext-525001261-jspb: JSPB array index n ↔ proto
+// field n+1. Field 1=1, 5=hex, 15=mode, 16=think. As with the old protocol, the server selects the
+// model from this header, not the payload.
 func wcModelHeaderBin(hexID string, mode, think int) string {
 	var b []byte
 	b = append(b, 0x08, 0x01)
@@ -163,9 +176,11 @@ func appendVarint(b []byte, v uint64) []byte {
 	return append(b, byte(v))
 }
 
-// wcHTTPHeaders 是握手 URL 里 $httpHeaders 的值（"K:V\r\n" 拼接）。
-// 授权头只在有 cookie 时加：带授权头不带 cookie 服务端判「缺凭证」（见文件头）。
-// 新协议的 host 带不了 /u/N 路径，选号靠 X-Goog-AuthUser（浏览器抓包如此）。
+// wcHTTPHeaders is the value of $httpHeaders in the handshake URL (joined as "K:V\r\n").
+// The authorization header is only added when a cookie is present: an authorization header without
+// a cookie makes the server report "missing credential" (see the file header). The new protocol's
+// host can't carry a /u/N path, so account selection relies on X-Goog-AuthUser (as per the browser
+// capture).
 func wcHTTPHeaders(apiKey string, r wcRequest) string {
 	var b strings.Builder
 	add := func(k, v string) { b.WriteString(k + ":" + v + "\r\n") }
@@ -197,7 +212,8 @@ type wcResp struct {
 	body      io.ReadCloser
 }
 
-// wcSend 发一条请求。跟 doGeminiRequest 同一套出口规则：配了代理走 stdlib，直连走 tls-client。
+// wcSend sends one request. Same egress rule as doGeminiRequest: with a proxy configured use
+// stdlib, for a direct connection use tls-client.
 func wcSend(ctx context.Context, method, u, body, cookie, proxyURL string) (*wcResp, error) {
 	headers := map[string]string{
 		"Accept":          "*/*",
@@ -250,9 +266,11 @@ func wcSend(ctx context.Context, method, u, body, cookie, proxyURL string) (*wcR
 		resp.Header.Get("X-HTTP-Session-Id"), resp.Body}, nil
 }
 
-// wcRedactErr 去掉连接层错误里 URL 的查询串。stdlib 和 fhttp 的 Do 失败时返回 *url.Error，
-// Error() 会带完整 URL：握手 URL 的 $httpHeaders 里有 SAPISIDHASH 和 API key，上下行 URL 里有
-// 会话 id，原样上抛会进日志、请求记录和返回给客户端的错误信息。保留 Err，超时判断不受影响。
+// wcRedactErr strips the query string from the URL in a connection-layer error. stdlib and fhttp
+// Do failures return a *url.Error whose Error() carries the full URL: the handshake URL's
+// $httpHeaders holds SAPISIDHASH and the API key, and the up/downstream URLs hold the session id,
+// so re-raising it as-is would leak into logs, request records, and the error returned to the
+// client. Err is preserved, so timeout detection is unaffected.
 func wcRedactErr(err error) error {
 	ue, ok := err.(*url.Error)
 	if !ok {
@@ -265,19 +283,21 @@ func wcRedactErr(err error) error {
 	return &cp
 }
 
-// --- 帧 ---
+// --- frames ---
 
-// wcItem 是下行帧里的一项 [id, payload]。
+// wcItem is one [id, payload] entry in a downstream frame.
 type wcItem struct {
 	ID      int64
 	Payload json.RawMessage
 }
 
-// wcReadFrames 从 r 里逐帧读出 [id,payload] 项交给 fn，fn 返回 false 就停。
+// wcReadFrames reads [id,payload] entries from r frame by frame and hands each to fn; stops when fn
+// returns false.
 //
-// 帧格式是「长度\n JSON」首尾相接、没有分隔符。长度按 JS 字符串长度计（UTF-16 码元），
-// 跟 Go 的字节数对不上，所以不按长度切：长度当一个 JSON 数字读掉，后面紧跟的就是一个完整
-// JSON 值，json.Decoder 能自己找到边界。
+// The frame format is "length\n JSON" back-to-back with no separator. The length is counted as a
+// JS string length (UTF-16 code units), which doesn't match Go's byte count, so we don't slice by
+// length: read the length as a JSON number and discard it, and what follows immediately is one
+// complete JSON value that json.Decoder can find the boundary of itself.
 func wcReadFrames(r io.Reader, fn func(wcItem) bool) error {
 	dec := json.NewDecoder(r)
 	for {
@@ -305,20 +325,21 @@ func wcReadFrames(r io.Reader, fn func(wcItem) bool) error {
 	}
 }
 
-// wcEvent 是一项下行 payload 的含义。
+// wcEvent is the meaning of one downstream payload.
 type wcEvent struct {
-	Line string // 包成老格式的 wrb.fr 行（有内容才有）
-	Ack  bool   // 服务端对 ofs=0 的确认（消息 [[]]）
-	Done bool   // 生成完毕标记
-	End  bool   // 流结束（[[null,null,null,[]]] 或 ["close"]）
+	Line string // wrb.fr line wrapped into the old format (only when there is content)
+	Ack  bool   // the server's ack of ofs=0 (message [[]])
+	Done bool   // generation-done marker
+	End  bool   // stream end ([[null,null,null,[]]] or ["close"])
 	Err  *wcStatusError
 }
 
-// wcClassify 解析一项下行 payload。
+// wcClassify parses one downstream payload.
 //
-// payload 是控制帧（["noop"] / ["close"]）、错误（{"__sm__":…}），或者一个只装一条消息的
-// 数组 [msg]。内容消息形状：[null,[seq,null×5,[[flag,[rid],null,[null,null,null,X]]]]]，
-// X 就是老响应的 inner 数组；flag=1 表示生成完毕。结束消息是 [null,null,null,[]]。
+// The payload is a control frame (["noop"] / ["close"]), an error ({"__sm__":…}), or an array
+// holding a single message [msg]. Content message shape:
+// [null,[seq,null×5,[[flag,[rid],null,[null,null,null,X]]]]], where X is the old response's inner
+// array; flag=1 means generation done. The end message is [null,null,null,[]].
 func wcClassify(p json.RawMessage) wcEvent {
 	s := strings.TrimSpace(string(p))
 	switch s {
@@ -370,7 +391,7 @@ func wcClassify(p json.RawMessage) wcEvent {
 	return ev
 }
 
-// wcParseStatus 解析 {"__sm__":{"status":…}}。实测两种形状：
+// wcParseStatus parses {"__sm__":{"status":…}}. Two shapes observed:
 //
 //	[[[16,"Request is missing required authentication credential…"]]]
 //	[[{"error":{"code":400,"message":"Invalid JSON payload…"}}]]
@@ -405,11 +426,12 @@ func wcParseStatus(p json.RawMessage) *wcStatusError {
 	return &wcStatusError{Code: 2, Msg: truncate(string(p), 200)}
 }
 
-// --- 主流程 ---
+// --- main flow ---
 
-// doWebChannelRequest 走新协议发一次请求，返回值跟 doGeminiRequest 对齐：
-// (HTTP 状态, 老格式的 raw, TTFB 毫秒, Set-Cookie, err)。下行错误按 wcStatusError.httpStatus
-// 映射成状态码，body 是错误文本，让上层的重试和 cookie 健康度逻辑原样生效。
+// doWebChannelRequest sends one request over the new protocol; its return values align with
+// doGeminiRequest: (HTTP status, old-format raw, TTFB in ms, Set-Cookie, err). A downstream error
+// is mapped to a status code by wcStatusError.httpStatus with the body as the error text, so the
+// upper layer's retry and cookie health logic works as-is.
 func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error) (int, []byte, int64, []string, error) {
 	sendAt := time.Now()
 	apiKey, err := webChannelAPIKey(proxyURL)
@@ -432,7 +454,7 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 		setCookieMu.Unlock()
 	}
 
-	// 1) 握手
+	// 1) handshake
 	rid := int64(10000 + rand.Intn(80000))
 	hsURL := fmt.Sprintf("%s?VER=8&RID=%d&CVER=22&X-HTTP-Session-Id=gsessionid&$httpHeaders=%s&zx=%s&t=1",
 		wcEndpoint, rid, url.QueryEscape(wcHTTPHeaders(apiKey, r)), wcZX())
@@ -458,11 +480,12 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 	})
 	gsid := hs.sessionID
 	if sid == "" || gsid == "" {
-		return 502, []byte("processSession 握手没拿到会话: " + truncate(string(hsBody), 200)), 0, setCookie, nil
+		return 502, []byte("processSession handshake got no session: " + truncate(string(hsBody), 200)), 0, setCookie, nil
 	}
 	sess := fmt.Sprintf("gsessionid=%s&SID=%s", url.QueryEscape(gsid), url.QueryEscape(sid))
 
-	// 2) 下行：单独 goroutine 读帧，服务端关连接就带 AID 重连，直到流结束或超时。
+	// 2) downstream: a dedicated goroutine reads frames, reconnecting with AID whenever the server
+	// closes the connection, until the stream ends or times out.
 	var lastID atomic.Int64
 	events := make(chan wcEvent, 64)
 	getErr := make(chan error, 1)
@@ -482,7 +505,7 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 			if g.status != 200 {
 				b, _ := io.ReadAll(io.LimitReader(g.body, 4096))
 				g.body.Close()
-				getErr <- fmt.Errorf("processSession 下行 HTTP %d: %s", g.status, truncate(string(b), 200))
+				getErr <- fmt.Errorf("processSession downstream HTTP %d: %s", g.status, truncate(string(b), 200))
 				return
 			}
 			readyOnce.Do(func() { close(getReady) })
@@ -517,7 +540,7 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 		}
 	}()
 
-	// 3) 上行
+	// 3) upstream
 	post := func(ofs int, data interface{}) error {
 		j, err := json.Marshal(data)
 		if err != nil {
@@ -534,7 +557,7 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 		b, _ := io.ReadAll(io.LimitReader(resp.body, 4096))
 		resp.body.Close()
 		if resp.status != 200 {
-			return fmt.Errorf("processSession 上行 ofs=%d HTTP %d: %s", ofs, resp.status, truncate(string(b), 200))
+			return fmt.Errorf("processSession upstream ofs=%d HTTP %d: %s", ofs, resp.status, truncate(string(b), 200))
 		}
 		return nil
 	}
@@ -543,21 +566,23 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 		[]interface{}{nil, nil, nil, nil, []interface{}{r.Inner, nil, nil, 1}}}}
 	ofs1 := []interface{}{nil, []interface{}{1, nil, nil, nil, nil, nil, nil, nil, []interface{}{r.Prompt}}}
 	ofs2 := []interface{}{nil, nil, nil, []interface{}{1}}
-	// 先等下行建立：ofs=0 的确认要从下行收，下行没建立就等不到。
+	// First wait for the downstream to be established: the ofs=0 ack is received over the
+	// downstream, and without it established the ack can't arrive.
 	select {
 	case <-getReady:
 	case e := <-getErr:
 		return 0, nil, 0, setCookie, e
 	case <-ctx.Done():
-		return 0, nil, 0, setCookie, fmt.Errorf("processSession 下行没建立（%s）: %w", timeout, errUpstreamTimeout)
+		return 0, nil, 0, setCookie, fmt.Errorf("processSession downstream not established (%s): %w", timeout, errUpstreamTimeout)
 	}
 	if err := post(0, ofs0); err != nil {
 		return 0, nil, 0, setCookie, err
 	}
 
-	// 4) 收下行，直到结束帧。正文（ofs=1）要等下行回了对 ofs=0 的确认（[[]]）再发：
-	// 抢在确认之前发，服务端只回会话 id 和 rid、不生成（实测时有时无，是时序竞争）。
-	// 确认一直不来就按超时补发，免得卡死。
+	// 4) receive the downstream until the end frame. The body (ofs=1) must wait until the
+	// downstream returns the ofs=0 ack ([[]]): sending it ahead of the ack makes the server return
+	// only session id and rid with no generation (measured intermittent, a timing race). If the ack
+	// never comes, resend on timeout to avoid a deadlock.
 	var raw strings.Builder
 	var ttfb int64 = -1
 	closing := false
@@ -587,7 +612,7 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 				}
 				if ctx.Err() != nil {
 					return 0, []byte(raw.String()), ttfbOr(ttfb, sendAt), setCookie,
-						fmt.Errorf("processSession 超时（%s）: %w", timeout, errUpstreamTimeout)
+						fmt.Errorf("processSession timeout (%s): %w", timeout, errUpstreamTimeout)
 				}
 				return 200, []byte(raw.String()), ttfbOr(ttfb, sendAt), setCookie, nil
 			}
@@ -612,7 +637,7 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 				}
 			}
 			if ev.Done && !closing {
-				// 收尾信号必须等生成完毕再发，早发会把正文掐掉（见文件头）。
+				// The finish signal must wait until generation completes; sending it early cuts off the body (see the file header).
 				closing = true
 				go func() { _ = post(2, ofs2) }()
 			}
@@ -621,7 +646,7 @@ func doWebChannelRequest(r wcRequest, proxyURL string, onLine func(string) error
 			}
 		case <-ctx.Done():
 			return 0, []byte(raw.String()), ttfbOr(ttfb, sendAt), setCookie,
-				fmt.Errorf("processSession 超时（%s）: %w", timeout, errUpstreamTimeout)
+				fmt.Errorf("processSession timeout (%s): %w", timeout, errUpstreamTimeout)
 		}
 	}
 }
@@ -633,7 +658,8 @@ func ttfbOr(ttfb int64, start time.Time) int64 {
 	return time.Since(start).Milliseconds()
 }
 
-// wcInnerWithoutPrompt 复制一份 inner，把正文槽清空：浏览器在 ofs=0 发空正文，正文走 ofs=1。
+// wcInnerWithoutPrompt copies inner and clears the body slot: the browser sends an empty body at
+// ofs=0, and the body goes via ofs=1.
 func wcInnerWithoutPrompt(inner []interface{}) []interface{} {
 	out := append([]interface{}(nil), inner...)
 	if first, ok := out[0].([]interface{}); ok && len(first) > 0 {

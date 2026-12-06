@@ -15,7 +15,7 @@ func setStrictModel(t *testing.T, on bool) {
 	rtMu.Unlock()
 }
 
-// 结构取自 2026-10-24 实测：显示名和第一段正文在同一行（无 Argon 权限的号请求 Argon）。
+// Structure taken from a 2026-10-24 measurement: the display name and the first chunk of body text are on the same line (an account without Argon access requesting Argon).
 const downgradedLine = `[["wrb.fr",null,"[null,[\"c_1\",\"r_1\"],null,null,[[\"rc_1\",[\"1+1等于2。\"]]],null,\"cf41b0e0dd7d53e5\",null,null,\"3.5 Flash-Lite\",true]"]]`
 
 func TestStrictLineCheck(t *testing.T) {
@@ -23,21 +23,21 @@ func TestStrictLineCheck(t *testing.T) {
 
 	setStrictModel(t, false)
 	if strictLineCheck(argon, func() int64 { return 7 }) != nil {
-		t.Fatal("开关关着应返回 nil，不能给读取路径加任何开销")
+		t.Fatal("should return nil when the switch is off, must add no overhead to the read path")
 	}
 
 	setStrictModel(t, true)
 	if strictLineCheck(Models["gemini-image"], func() int64 { return 7 }) != nil {
-		t.Fatal("媒体模型没登记 Upstream，不该检查")
+		t.Fatal("the media model has no Upstream registered, shouldn't be checked")
 	}
 	check := strictLineCheck(argon, func() int64 { return 7 })
 	err := check(downgradedLine)
 	var mde *ModelDowngradedError
 	if !errors.As(err, &mde) || mde.Reported != "3.5 Flash-Lite" || mde.AccountID != 7 {
-		t.Fatalf("降级行应报 ModelDowngradedError(3.5 Flash-Lite, #7)，得到 %v", err)
+		t.Fatalf("the downgraded line should report ModelDowngradedError(3.5 Flash-Lite, #7), got %v", err)
 	}
 	if err := strictLineCheck(Models["gemini-3.5-flash-lite"], func() int64 { return 7 })(downgradedLine); err != nil {
-		t.Fatalf("请求的就是 Flash-Lite，不该报降级：%v", err)
+		t.Fatalf("Flash-Lite is exactly what was requested, shouldn't report a downgrade: %v", err)
 	}
 }
 
@@ -45,7 +45,7 @@ func addTestAccount(t *testing.T, label string) int64 {
 	t.Helper()
 	id, err := accountAdd(label, "SAPISID="+label+"; SID=x", "")
 	if err != nil {
-		t.Fatalf("插测试账号失败: %v", err)
+		t.Fatalf("failed to insert test account: %v", err)
 	}
 	t.Cleanup(func() { _ = accountDelete(id) })
 	return id
@@ -66,25 +66,25 @@ func TestPickAccountForModelSkipsCooling(t *testing.T) {
 	argon, flash := Models["gemini-4-argon"], Models["gemini-3.6-flash"]
 
 	markDowngraded(a1, argon)
-	for i := 0; i < 4; i++ { // 轮转会换号，多挑几次确认 a1 一次都不出现
+	for i := 0; i < 4; i++ { // rotation switches accounts, so pick a few times to confirm a1 never shows up
 		a, _, err := pickAccountForModel(argon, nil)
 		if err != nil || a == nil || a.ID != a2 {
-			t.Fatalf("a1 在 Argon 上冷却中，应只挑到 a2，得到 %v %v", a, err)
+			t.Fatalf("a1 is cooling down on Argon, should only pick a2, got %v %v", a, err)
 		}
 	}
 	if _, skip, _ := pickAccountForModel(flash, nil); skip[a1] {
-		t.Fatal("冷却只针对被降级的那一档，a1 在 3.6 Flash 上应照常可用")
+		t.Fatal("cooldown only applies to the downgraded tier, a1 should still be usable on 3.6 Flash")
 	}
 
 	markDowngraded(a2, argon)
 	_, _, err := pickAccountForModel(argon, nil)
 	var mde *ModelDowngradedError
 	if !errors.As(err, &mde) || mde.Reported != "" || mde.RetryAfter < 299*time.Minute {
-		t.Fatalf("全池冷却应报降级错误并带解冻时间（~300 分钟），得到 %v", err)
+		t.Fatalf("a fully cooling pool should report a downgrade error with a thaw time (~300 minutes), got %v", err)
 	}
 }
 
-// cooldown=0：不记冷却，但同一请求里换号仍靠 exclude 生效。
+// cooldown=0: no cooldown is recorded, but switching accounts within the same request still works via exclude.
 func TestCooldownZeroStillExcludesWithinRequest(t *testing.T) {
 	setStrictModel(t, true)
 	rtMu.Lock()
@@ -98,13 +98,13 @@ func TestCooldownZeroStillExcludesWithinRequest(t *testing.T) {
 	exclude := map[int64]bool{}
 	err := &ModelDowngradedError{Requested: "4 Argon", Reported: "3.5 Flash-Lite", AccountID: a1}
 	if !retryOnAnotherAccount(&StreamResult{}, err, argon, exclude) {
-		t.Fatal("没吐过内容的降级应换号重来")
+		t.Fatal("a downgrade that emitted no content should retry on another account")
 	}
 	if cooling, _ := coolingAccounts(argon); len(cooling) != 0 {
-		t.Fatalf("cooldown=0 不该记冷却：%v", cooling)
+		t.Fatalf("cooldown=0 should record no cooldown: %v", cooling)
 	}
 	if a, _, _ := pickAccountForModel(argon, exclude); a == nil || a.ID != a2 {
-		t.Fatalf("本次请求里 a1 已降级，应换到 a2，得到 %v", a)
+		t.Fatalf("a1 was already downgraded in this request, should switch to a2, got %v", a)
 	}
 }
 
@@ -113,17 +113,17 @@ func TestRetryOnAnotherAccountGuards(t *testing.T) {
 	resetDowngrades(t)
 	argon := Models["gemini-4-argon"]
 	if retryOnAnotherAccount(&StreamResult{}, &ModelDowngradedError{Reported: "x"}, argon, map[int64]bool{}) {
-		t.Error("匿名降级没号可换")
+		t.Error("an anonymous downgrade has no account to switch to")
 	}
 	if retryOnAnotherAccount(&StreamResult{Emitted: "部分"}, &ModelDowngradedError{Reported: "x", AccountID: 9}, argon, map[int64]bool{}) {
-		t.Error("已经吐过内容的不能重来，客户端会收到两遍")
+		t.Error("one that already emitted content can't retry, the client would receive it twice")
 	}
 	if retryOnAnotherAccount(&StreamResult{}, errors.New("网络错误"), argon, map[int64]bool{}) {
-		t.Error("非降级错误不归这里管")
+		t.Error("a non-downgrade error isn't this function's concern")
 	}
 }
 
-// 回调报错必须立刻停读：后面的行不能再回调，否则正文会在报错之前漏给客户端。
+// A callback error must stop reading immediately: later lines must not be called back, otherwise body text would leak to the client before the error.
 func TestReadBodyStopsOnCallbackError(t *testing.T) {
 	stop := errors.New("stop")
 	var seen []string
@@ -135,10 +135,10 @@ func TestReadBodyStopsOnCallbackError(t *testing.T) {
 		return nil
 	}, time.Now())
 	if err != stop {
-		t.Fatalf("应原样返回回调的错误，得到 %v", err)
+		t.Fatalf("should return the callback's error as is, got %v", err)
 	}
 	if strings.Join(seen, ",") != "a,b" {
-		t.Fatalf("报错后还在回调：%v", seen)
+		t.Fatalf("still calling back after the error: %v", seen)
 	}
 }
 
@@ -151,7 +151,7 @@ func TestModelDowngraded(t *testing.T) {
 		{"gemini-3.1-pro-thinking", "3.1 Pro High", false},
 		{"gemini-3.6-flash-thinking", "3.6 Flash 扩展", false},
 		{"gemini-4-argon-thinking", "4 Argon High", false},
-		// 2026-11-16 实测：mode 8 回报 4 Carbon（上游改名），新旧两个名字互认
+		// 2026-11-16 measured: mode 8 reports 4 Carbon (upstream rename); the old and new names recognize each other
 		{"gemini-4-argon", "4 Carbon", false},
 		{"gemini-4-carbon", "4 Carbon", false},
 		{"gemini-4-carbon", "4 Argon", false},
@@ -175,7 +175,7 @@ func TestModelDowngraded(t *testing.T) {
 		{"gemini-3.8-flash-thinking", "4 Hydrogen High", false},
 		{"gemini-3.7-flash-thinking", "4 Hydrogen High", false},
 		{"gemini-3.8-flash-thinking", "3.8 Flash High", false},
-		// 2026-11-17 实测：登录号（免费号也是）发 mode 1 回报 4 Hydrogen，3.6 Flash 已不在清单
+		// 2026-11-17 measured: a logged-in account (including a free one) sending mode 1 reports 4 Hydrogen; 3.6 Flash is no longer on the list
 		{"gemini-3.6-flash", "4 Hydrogen", false},
 		{"gemini-3.6-flash-thinking", "4 Hydrogen High", false},
 		{"gemini-3.6-flash", "3.5 Flash-Lite", true},
@@ -184,33 +184,33 @@ func TestModelDowngraded(t *testing.T) {
 		{"gemini-4-hydrogen", "3.5 Flash-Lite", true},
 		{"gemini-4-hydrogen-thinking", "4 Argon High", true},
 		{"gemini-4-hydrogen", "4 Hydrogenium", true},
-		// 2026-10-24 实测：无 Argon 权限的号请求 Argon，自报 3.5 Flash-Lite
+		// 2026-10-24 measured: an account without Argon access requesting Argon self-reports 3.5 Flash-Lite
 		{"gemini-4-argon", "3.5 Flash-Lite", true},
-		// 同日实测：免费号请求 3.8，自报 3.6 Flash
+		// same day measured: a free account requesting 3.8 self-reports 3.6 Flash
 		{"gemini-3.8-flash", "3.6 Flash", true},
 		{"gemini-3.1-pro", "3.5 Flash-Lite", true},
-		// 前缀必须断在词边界：Flash 不能把 Flash-Lite 认成自己
+		// the prefix must break on a word boundary: Flash must not recognize Flash-Lite as itself
 		{"gemini-3.5-flash-lite", "3.5 Flash", true},
-		// 看不见不判
+		// don't judge what can't be seen
 		{"gemini-3.1-pro", "", false},
 		{"gemini-image", "Nano Banana 2", false},
 	}
 	for _, c := range cases {
 		mc, ok := Models[c.model]
 		if !ok {
-			t.Fatalf("Models 里没有 %s", c.model)
+			t.Fatalf("Models has no %s", c.model)
 		}
 		if got := modelDowngraded(mc, c.reported); got != c.want {
-			t.Errorf("%s 自报 %q: downgraded=%v want %v", c.model, c.reported, got, c.want)
+			t.Errorf("%s self-reported %q: downgraded=%v want %v", c.model, c.reported, got, c.want)
 		}
 	}
 }
 
-// 除了媒体工具，每个模型都得登记 Upstream，不然 strict_model 对它静默失效。
+// Except for media tools, every model must register an Upstream, otherwise strict_model silently fails for it.
 func TestEveryChatModelHasUpstream(t *testing.T) {
 	for name, mc := range Models {
 		if mc.Tool == 0 && mc.Upstream == "" {
-			t.Errorf("%s 没有 Upstream", name)
+			t.Errorf("%s has no Upstream", name)
 		}
 	}
 }

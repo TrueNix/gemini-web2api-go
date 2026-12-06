@@ -32,7 +32,7 @@ func maskKey(k string) string {
 	return k[:12] + "..." + k[len(k)-4:]
 }
 
-// Run 是进程入口，由根目录的 main.go 调用。
+// Run is the process entry point, called by main.go in the root directory.
 func Run() {
 	port := flag.Int("port", 0, "listening port (default: 8083 or config.json)")
 	configPath := flag.String("config", "", "path to config.json")
@@ -47,6 +47,9 @@ func Run() {
 	debugHTTPSecrets := flag.Bool("debug-http-secrets", false, "do not redact Cookie/Authorization values in --debug-http dumps")
 	debugHTTPBody := flag.Int("debug-http-body", defaultDebugHTTPBodyLimit, "bytes of request body to include in --debug-http dumps (0 = headers only)")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	backfill := flag.Bool("backfill-signals", false, "recompute derived signals (downgrade, refused) for historical rows, then exit")
+	backfillDry := flag.Bool("dry-run", false, "with --backfill-signals: report counts without writing")
+	tlsKeyLogPath := flag.String("tls-keylog", "", "write TLS master secrets (NSS key-log format) here so Wireshark can decrypt egress to Google; captures the real on-wire fingerprint. Local only, never commit. Falls back to $SSLKEYLOGFILE")
 	flag.Parse()
 
 	if *showVersion {
@@ -73,6 +76,16 @@ func Run() {
 	if *dbPath != "" {
 		cfg.DBPath = *dbPath
 	}
+
+	// Maintenance mode: enrich historical rows and exit, no server. Honors --db / SQL_DSN via getDB().
+	if *backfill {
+		getDB()
+		if err := backfillSignals(*backfillDry); err != nil {
+			fmt.Fprintf(os.Stderr, "[backfill] failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *adminToken != "" {
 		cfg.AdminToken = *adminToken
 	}
@@ -84,9 +97,21 @@ func Run() {
 		cfg.AdminToken = envTok
 	}
 
+	// TLS key-log: enable before any egress client is built (clients cache and read
+	// the sink at build time). Explicit flag wins; otherwise honor the ecosystem-
+	// standard $SSLKEYLOGFILE so Wireshark/curl users get the expected behavior.
+	keyLogPath := *tlsKeyLogPath
+	if keyLogPath == "" {
+		keyLogPath = os.Getenv("SSLKEYLOGFILE")
+	}
+	if err := initTLSKeyLog(keyLogPath); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
+
 	// boot DB and load proxy pool
 	getDB()
-	initRuntimeConfig() // 面板改过的运行时配置盖在启动配置之上
+	initRuntimeConfig() // runtime config edited in the panel overrides the startup config
 	initCustomCA()
 	if *debugHTTP {
 		// The command line is this run's explicit intent: even if the panel previously
@@ -96,8 +121,8 @@ func Run() {
 		rtMu.Unlock()
 	}
 	loadProxies()
-	seedProxiesFromConfig() // --proxy / 遗留静态代理并进代理池
-	seedCookiesFromConfig() // --cookie-file / 遗留单 cookie 并进 cookie 池
+	seedProxiesFromConfig() // --proxy / legacy static proxy merged into the proxy pool
+	seedCookiesFromConfig() // --cookie-file / legacy single cookie merged into the cookie pool
 	resolvedAPIKey := initAPIKey(*apiKey)
 	initTokenizer()
 	startScheduler()
@@ -133,16 +158,16 @@ func Run() {
 			writeJSON(w, 405, map[string]string{"error": "method not allowed"})
 		}
 	}))
-	// /v1/videos —— OpenAI(Sora) 形状的异步视频生成。POST 建任务，GET 轮询，GET .../content 下 MP4。
+	// /v1/videos —— OpenAI(Sora)-shaped async video generation. POST creates a job, GET polls, GET .../content downloads the MP4.
 	mux.HandleFunc("/v1/videos", requireAPIKey(handleCreateVideo))
 	mux.HandleFunc("/v1/videos/", requireAPIKey(handleVideoItem))
-	// Google 原生 Gemini API 形状（/v1beta/models/{model}:generateContent 等），给 Google SDK
-	// 和网关的 Google provider 用。翻译层在 gemini_api.go，底下跟 OpenAI 接口同一条链。
+	// Google native Gemini API shape (/v1beta/models/{model}:generateContent, etc.), for the Google SDK
+	// and gateways' Google provider. The translation layer is in gemini_api.go; underneath it shares the same chain as the OpenAI interface.
 	mux.HandleFunc("/v1beta/models", requireAPIKey(handleGeminiModels))
 	mux.HandleFunc("/v1beta/models/", requireAPIKey(handleGeminiModelItem))
-	mux.HandleFunc("/v1/models/", requireAPIKey(handleV1GeminiAction)) // google-genai 3.x 默认走 v1
-	// MCP over HTTP（Streamable HTTP）：跟 OpenAI 接口同进程同端口，暴露 web_search。
-	// 用同一把 API key 鉴权，客户端配 Authorization: Bearer <key> 连这个 URL。
+	mux.HandleFunc("/v1/models/", requireAPIKey(handleV1GeminiAction)) // google-genai 3.x defaults to v1
+	// MCP over HTTP (Streamable HTTP): same process and port as the OpenAI interface, exposes web_search.
+	// Authenticated with the same API key; clients set Authorization: Bearer <key> to connect to this URL.
 	mux.HandleFunc("/mcp", requireAPIKey(handleMCPHTTP))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
@@ -223,12 +248,15 @@ func Run() {
 	fmt.Printf("  Cookie:      %s\n", cookieStatus)
 	fmt.Printf("  Proxy:       %s\n", proxyStatus)
 	fmt.Printf("  Impersonate: %s\n", rtCfg().Impersonate)
+	if keyLogPath != "" {
+		fmt.Printf("  TLS keylog:  %s  ⚠ decrypts egress to Google; local only, never commit\n", keyLogPath)
+	}
 	tokInfo := "chars/4 (fallback)"
 	if tokenizerOK {
 		tokInfo = "tiktoken cl100k_base"
 	}
 	fmt.Printf("  Tokenizer:   %s\n", tokInfo)
-	fmt.Printf("  Per-IP 限流: 并发=%d / RPM=%d / RPH=%d\n",
+	fmt.Printf("  Per-IP rate limit: concurrency=%d / RPM=%d / RPH=%d\n",
 		rtCfg().PerIPConcurrent, rtCfg().PerIPRPM, rtCfg().PerIPRPH)
 	fmt.Printf("  Retry:       %dx / %ds\n", rtCfg().RetryAttempts, rtCfg().RetryDelaySec)
 	fmt.Println()
@@ -240,16 +268,21 @@ func Run() {
 	}
 }
 
-// warnEnvProxyIgnored 在设了代理环境变量、但代理池是空的时候提醒一句。
+// warnEnvProxyIgnored prints a reminder when proxy environment variables are set
+// but the proxy pool is empty.
 //
-// Linux 上的惯例是 HTTP 客户端自动读 HTTP_PROXY / ALL_PROXY（Go 标准库有现成的
-// http.ProxyFromEnvironment），我们用的是显式 http.ProxyURL，一个都不读。这是
-// 有意的：宿主机上随手一个 export 会悄悄改变出口 IP，而面板仍显示直连，排查时
-// 会被带偏。但"没生效且毫无反馈"同样难查 —— 有用户按 systemd drop-in 的常规做法
-// 注入了这几个变量，折腾很久才发现要在面板配。所以不读归不读，得说一声。
+// The convention on Linux is that HTTP clients automatically read HTTP_PROXY /
+// ALL_PROXY (the Go standard library has http.ProxyFromEnvironment ready to use);
+// we use explicit http.ProxyURL and read none of them. This is intentional: a
+// casual export on the host would silently change the egress IP while the panel
+// still shows a direct connection, misleading you during triage. But "not taking
+// effect with no feedback" is equally hard to debug -- some users injected these
+// variables the usual systemd drop-in way and spent a long time discovering it
+// has to be configured in the panel. So, not reading them is fine, but say so.
 func warnEnvProxyIgnored() {
-	// 大小写两种写法都查，但只报一个名字：Windows 的环境变量大小写不敏感，
-	// 全列出来会变成 "HTTPS_PROXY / https_proxy" 这种看着像两个变量的噪音。
+	// Check both case forms but report only one name: Windows env vars are
+	// case-insensitive, and listing them all would produce noise like
+	// "HTTPS_PROXY / https_proxy" that looks like two variables.
 	var set []string
 	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"} {
 		if os.Getenv(k) != "" || os.Getenv(strings.ToLower(k)) != "" {
@@ -259,7 +292,7 @@ func warnEnvProxyIgnored() {
 	if len(set) == 0 || len(listProxies()) > 0 {
 		return
 	}
-	fmt.Printf("  ⚠ 检测到代理环境变量 %s，但本程序**不读**它们，当前走直连。\n"+
-		"    请在面板「代理池」添加，或用 --proxy 启动参数（它会在启动时导入代理池）。\n\n",
+	fmt.Printf("  ⚠ detected proxy env vars %s, but this program does **not** read them; currently using a direct connection.\n"+
+		"    Add them in the panel's \"Proxy Pool\", or use the --proxy startup flag (it imports into the proxy pool at startup).\n\n",
 		strings.Join(set, " / "))
 }

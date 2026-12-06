@@ -52,21 +52,23 @@ func handleOptions(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-// buildUsage 用 tiktoken 算 token 数，跟 requests 表里记的口径保持一致。
-// responsesAPI=true 时用 /v1/responses 的字段名（input_tokens/output_tokens）。
+// buildUsage counts tokens with tiktoken, consistent with how the requests table records them.
+// When responsesAPI=true, use /v1/responses's field names (input_tokens/output_tokens).
 func buildUsage(prompt, text string, responsesAPI bool) map[string]int {
 	return buildUsageWithReasoning(prompt, text, "", responsesAPI)
 }
 
-// buildUsageWithReasoning 在 usage 里单列思考链的 token 数。
+// buildUsageWithReasoning lists the reasoning chain's token count separately in usage.
 //
-// 思考链**不计入** completion_tokens：它是模型自己的推理过程，客户端默认不展示，
-// 算进去等于让用户为看不见的输出买单（下游 newapi 是按 completion_tokens 计费的）。
-// 单列在 completion_tokens_details.reasoning_tokens 里，跟 OpenAI 的做法一致，
-// 想计费的人自己加。
+// The reasoning chain is **not counted** in completion_tokens: it's the model's own
+// reasoning process, not shown by clients by default, and counting it would make the user
+// pay for output they can't see (downstream newapi bills by completion_tokens). It's listed
+// separately in completion_tokens_details.reasoning_tokens, consistent with OpenAI's
+// approach, so anyone who wants to bill for it can add it themselves.
 func buildUsageWithReasoning(prompt, text, reasoning string, responsesAPI bool) map[string]int {
-	// 媒体产物是 base64 data URL，上百万字符。不计进 output token：那是二进制内容，
-	// 按 token 计费等于让用户为看不见的字节买单，下游 newapi 按 output token 收钱。
+	// Media artifacts are base64 data URLs, millions of characters. Don't count them into
+	// output tokens: that's binary content, and billing by token would make the user pay for
+	// bytes they can't see, since downstream newapi charges by output token.
 	in, out := countTokens(prompt), countTokens(stripDataURLs(text))
 	if responsesAPI {
 		return map[string]int{
@@ -86,11 +88,12 @@ func buildUsageWithReasoning(prompt, text, reasoning string, responsesAPI bool) 
 	return u
 }
 
-// rejectUnsupported 检查客户端传了但我们兑现不了的字段。
+// rejectUnsupported checks for fields the client sent that we can't honor.
 //
-// 只拦"静默忽略会让客户端拿到错误结果"的：n>1 少给候选、图片输入被丢掉会
-// 让模型答非所问。采样类参数（temperature/top_p/max_tokens/...）上游根本
-// 没有对应旋钮，收下忽略即可，报错反而会挡住正常客户端。
+// Only reject those where "silently ignoring would give the client a wrong result": n>1
+// returns too few candidates, and dropping image input makes the model reply off the point.
+// Sampling-type parameters (temperature/top_p/max_tokens/...) have no corresponding knob in
+// the upstream at all, so accept and ignore them; erroring would instead block normal clients.
 func rejectUnsupported(req map[string]interface{}, messages []map[string]interface{}) error {
 	if n, ok := req["n"].(float64); ok && n > 1 {
 		return fmt.Errorf("n=%d not supported: upstream returns a single candidate", int(n))
@@ -107,15 +110,18 @@ func rejectUnsupported(req map[string]interface{}, messages []map[string]interfa
 			}
 			switch getStr(cm, "type") {
 			case "image_url", "input_image":
-				// 有 cookie 就能收：图会被上传成附件再引用。匿名不行 —— 传得上去，
-				// 但一引用就被服务端拒，收下只会让客户端拿到一个看不懂的失败。
+				// With a cookie we can accept it: the image is uploaded as an attachment and
+				// then referenced. Anonymous can't -- the upload succeeds, but referencing it
+				// is rejected by the server, so accepting it would only hand the client an
+				// inexplicable failure.
 				if !hasCookie() {
 					return fmt.Errorf("image input needs a Google account cookie: anonymous " +
 						"uploads succeed but referencing them in a conversation is rejected " +
 						"upstream. Add a cookie in the admin panel (Cookie pool)")
 				}
 			case "video_url", "input_video":
-				// 视频跟图片同理：登录态才能引用，匿名一引用就 1100。
+				// Video is like image: only a logged-in session can reference it, and
+				// referencing it while anonymous gets a 1100.
 				if !hasCookie() {
 					return fmt.Errorf("video input needs a Google account cookie: anonymous " +
 						"uploads succeed but referencing them in a conversation is rejected " +
@@ -135,20 +141,21 @@ func callGemini(prompt, latest string, mc ModelConfig, tools []map[string]interf
 	images []pendingUpload, onDelta, onReasoning func(string)) (string, []ToolCall, *StreamResult, error) {
 	res, err := streamGenerateWithFiles(prompt, latest, mc, images, onDelta, onReasoning)
 	if err != nil {
-		// res 非 nil：失败时它只带归属（哪个号 / 哪个出口），给 recordRequest 用
+		// res non-nil: on failure it carries only attribution (which account / which exit), for recordRequest
 		return "", nil, res, err
 	}
 	text := extractResponseText(res.Raw)
-	// 画布：HTML 文档内联在响应里（不像图/乐要下载），从 immersive 结构里抠出来。
-	// 标准文本提取只拿到 preamble（"I will generate…"），文档在 inner[4][0][30]…，
-	// 用 extractCanvasDoc 单独取。
+	// Canvas: the HTML document is inlined in the response (unlike image/music, which need
+	// downloading), extracted from the immersive structure. Standard text extraction only
+	// gets the preamble ("I will generate…"); the document is at inner[4][0][30]…, taken
+	// separately with extractCanvasDoc.
 	if mc.Tool == toolCanvas {
 		doc := extractCanvasDoc(res.Raw)
 		if doc == "" {
 			return "", nil, res, fmt.Errorf("canvas generation failed: no HTML document in response (raw %d bytes)", len(res.Raw))
 		}
 		if text != "" && !strings.Contains(doc, text) {
-			return text + "\n\n" + doc, nil, res, nil // preamble + 文档
+			return text + "\n\n" + doc, nil, res, nil // preamble + document
 		}
 		return doc, nil, res, nil
 	}
@@ -168,10 +175,12 @@ func callGemini(prompt, latest string, mc ModelConfig, tools []map[string]interf
 		return appendArtifactMarkdown(text, res.Artifacts), toolCalls, res, nil
 	}
 	if text == "" {
-		// 上游拒绝时只回一个结束帧、没有内容帧（实测被拒时 raw 仅 216
-		// 字节）。这种情况必须报错：以前会当成空回复返回 200 + content:null，
-		// 客户端看不出请求其实失败了。
-		// 注意不能用 BardErrorInfo 判错 —— 正常响应的结束帧里也带这个码。
+		// When the upstream rejects, it returns only an end frame and no content frame (in
+		// practice raw is just 216 bytes when rejected). This case must error: it used to be
+		// treated as an empty reply returning 200 + content:null, and the client couldn't
+		// tell the request had actually failed.
+		// Note you can't use BardErrorInfo to detect the error -- the end frame of a normal
+		// response carries this code too.
 		return "", nil, res, fmt.Errorf("upstream returned no content frame (raw %d bytes)", len(res.Raw))
 	}
 	var toolCalls []ToolCall
@@ -179,21 +188,25 @@ func callGemini(prompt, latest string, mc ModelConfig, tools []map[string]interf
 	if len(tools) > 0 {
 		text, toolCalls, dropped = parseToolCallsDiag(text)
 	}
-	// 回复只有一个解析不了的 ```tool_call``` 围栏（JSON 写坏 / 没有工具名）时，
-	// parseToolCalls 剥掉围栏后正文为空、也没有调用。跟 callGeminiConv 一样报错，
-	// 不能回 200 + content:null 且不带 tool_calls —— 客户端看不出请求其实失败了。
-	// raw 是整个上游流的字节数（每帧带累积全文），围栏本身的长度和坏法看 dropped。
+	// When the reply has only an unparseable ```tool_call``` fence (broken JSON / no tool
+	// name), parseToolCalls strips the fence and the body is empty with no calls. Error like
+	// callGeminiConv does; don't return 200 + content:null with no tool_calls -- the client
+	// couldn't tell the request had actually failed. raw is the byte count of the whole
+	// upstream stream (each frame carries the cumulative text); see dropped for the fence's
+	// own length and how it was broken.
 	if text == "" && len(toolCalls) == 0 {
 		return "", nil, res, fmt.Errorf("upstream reply had only an unparseable tool_call block (%s; raw %d bytes)", dropped, len(res.Raw))
 	}
 	return text, toolCalls, res, nil
 }
 
-// mediaReply 组装媒体模型（生图/音乐/视频）的回复。
-// 媒体模型（生图/音乐）：生成 200 了但产物字节没取回来，直接报错而不是返回一个
-// 只有文字没有图的半成品 —— 客户端要的就是那张图/那段乐。
+// mediaReply assembles the reply for media models (image/music/video generation).
+// Media models (image/music): a 200 was generated but the artifact bytes weren't retrieved, so
+// error directly rather than return a half-finished result with text but no image -- what the
+// client wants is exactly that image/that music.
 //
-// 生图请求上游没开始出图（拒绝、反问）时，回的就是一段文字：原样返回，不当成取回失败（#107）。
+// When an image request's upstream never started generating (refusal, clarifying question), the
+// reply is just text: return it as-is, not as a retrieval failure (#107).
 func mediaReply(mc ModelConfig, text string, res *StreamResult) (string, error) {
 	if len(res.Artifacts) == 0 {
 		if mc.Tool == toolImage && text != "" && !imageGenStarted(res.Raw) {
@@ -201,21 +214,21 @@ func mediaReply(mc ModelConfig, text string, res *StreamResult) (string, error) 
 		}
 		cause := res.MediaErr
 		if cause == nil {
-			cause = errors.New("媒体产物取回失败")
+			cause = errors.New("media artifact retrieval failed")
 		}
 		return "", fmt.Errorf("media generation succeeded but artifact retrieval failed: %w", cause)
 	}
-	// 产物以 base64 data URL 追加到正文（可能没正文，只有图/乐/视频）。
+	// The artifact is appended to the body as a base64 data URL (there may be no body, just image/music/video).
 	text = appendArtifactMarkdown(text, res.Artifacts)
 	return text, nil
 }
 
-// recordRequest writes one row of metadata to the requests table.
-// Privacy: the prompt/response strings themselves are never persisted —
-// only their length, model name, latency, status, and proxy info.
-func recordRequest(endpoint, model, prompt, response string, res *StreamResult, status int, errStr string, stream bool) {
-	// 媒体产物是超长 base64，剥掉再算 token/长度：既不让它污染统计，也免得在请求线程里
-	// 对上百万字符跑 tiktoken 白白拖慢。
+// recordRequest writes one row to the requests table.
+// When log_content is enabled, the full prompt, response, and reasoning chain are also persisted.
+func recordRequest(endpoint, model, prompt, response string, res *StreamResult, status int, errStr string, stream bool, ci *ClientInfo) {
+	// Strip media artifacts (base64 data URLs) from the response before computing token counts.
+	// Media payloads can be millions of characters; counting them would badly skew the stats
+	// and slow down the tiktoken call on the request goroutine.
 	response = stripDataURLs(response)
 	r := &RequestRow{
 		TS:            time.Now().Unix(),
@@ -228,11 +241,29 @@ func recordRequest(endpoint, model, prompt, response string, res *StreamResult, 
 		OutputTokens:  countTokens(response),
 		Endpoint:      endpoint,
 	}
+	if rtCfg().LogContent {
+		r.PromptBody = prompt
+		r.ResponseBody = response
+		if res != nil && res.Reasoning != "" {
+			r.ReasoningBody = res.Reasoning
+		}
+	}
+	if ci != nil {
+		r.ClientIP = ci.IP
+		r.ClientPort = ci.Port
+		r.ClientUA = ci.UserAgent
+		r.ClientHeaders = ci.Headers
+	}
 	if stream {
 		r.Stream = 1
 	}
+	if looksRefused(response) {
+		r.Refused = 1
+	}
 	if res != nil {
 		r.UpstreamModel = res.UpstreamModel
+		r.UpstreamModelID = extractUpstreamModelID(res.Raw)
+		r.Downgrade = classifyDowngrade(model, res.UpstreamModel)
 		r.TotalMs = res.TotalMs
 		r.TTFBMs = &res.TTFBMs
 		if res.ProxyID > 0 {
@@ -292,7 +323,8 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 图片先解出来带着，真正上传要等挑完账号和出口（见 streamGenerate）。
+	// Decode the images and carry them for now; the actual upload waits until an account and
+	// exit are picked (see streamGenerate).
 	images, err := collectImages(messages, "")
 	if err != nil {
 		writeJSON(w, 400, map[string]interface{}{"error": map[string]string{
@@ -315,9 +347,10 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	cid := "chatcmpl-" + randHex(12)
 	created := time.Now().Unix()
 
-	// 带 tools 时正文过一道围栏闸门：```tool_call``` 块要完整文本才能解析，
-	// 直接转发会把围栏原文推给客户端，所以只放行确定不在围栏里的部分。
-	// 思考链跟围栏无关，两种情况都直接流。
+	// With tools, the body passes through a fence gate: a ```tool_call``` block needs the
+	// complete text to parse, and forwarding directly would push the raw fence to the client,
+	// so only the part definitely not in a fence is let through. The reasoning chain is
+	// unrelated to fences and streams directly in both cases.
 	var sse *sseWriter
 	var gate *toolFenceGate
 	var onDelta, onReasoning func(string)
@@ -339,21 +372,22 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	var toolCalls []ToolCall
 	var res *StreamResult
 	if rtCfg().MultiTurn && len(images) == 0 && modelCfg.Tool == 0 {
-		// 多轮：按历史前缀识别续接，命中就只发新消息、历史留服务端。带 tools 也走这条。
+		// Multi-turn: recognize a continuation by the history prefix, and on a hit send only
+		// the new message, leaving the history on the server. Requests with tools take this path too.
 		text, toolCalls, res, err = callGeminiConv(messages, modelCfg, tools, req["tool_choice"], onDelta, onReasoning, conversationOptions{requestScope: conversationRequestScope(r, getStr(req, "prompt_cache_key"), getStr(req, "user"))})
 	} else {
 		text, toolCalls, res, err = callGemini(prompt, latest, modelCfg, tools, images, onDelta, onReasoning)
 	}
-	ka.Stop() // 之后的收尾回到单 goroutine 写；Started() 也要在保活停下后再看
+	ka.Stop() // afterward the cleanup returns to a single goroutine for writing; Started() must also be checked only after keepalive has stopped
 	if err != nil {
 		mde, downgraded := err.(*ModelDowngradedError)
 		status := 502
 		if downgraded {
 			status = 429
 		}
-		recordRequest("chat.completions", modelName, prompt, "", res, status, err.Error(), stream)
+		recordRequest("chat.completions", modelName, prompt, "", res, status, err.Error(), stream, captureClient(r))
 		if sse != nil && sse.Started() {
-			sse.Fail(err) // 已经开流，HTTP 状态码改不了了
+			sse.Fail(err) // the stream is already open, the HTTP status code can't be changed
 			return
 		}
 		if downgraded {
@@ -361,8 +395,9 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ptl, ok := err.(*PromptTooLongError); ok {
-			// 明确报 400 而不是发出去让上游把用户的问题截掉 —— 那样客户端拿到的是
-			// 一个答非所问的 200，根本看不出请求其实没送到。
+			// Report 400 explicitly rather than send it and let the upstream truncate the
+			// user's question -- that way the client gets an off-the-point 200 and can't tell
+			// the request never really got through.
 			writeJSON(w, 400, map[string]interface{}{"error": map[string]string{
 				"message": ptl.Error(), "type": "invalid_request_error",
 				"code": "context_length_exceeded"}})
@@ -386,8 +421,9 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	} else {
 		msg["content"] = nil
 	}
-	// 思考链走 reasoning_content —— DeepSeek-R1 带起来的事实标准，newapi 和
-	// 主流客户端都认，会渲染成可折叠的「思考过程」。只有 3.1 Pro 有，其余为空。
+	// The reasoning chain goes in reasoning_content -- the de facto standard DeepSeek-R1
+	// popularized, which newapi and mainstream clients recognize and render as a collapsible
+	// "thinking process". Only 3.1 Pro has it; the rest are empty.
 	if res != nil && res.Reasoning != "" {
 		msg["reasoning_content"] = res.Reasoning
 	}
@@ -397,21 +433,24 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		finish = "tool_calls"
 	}
 
-	recordRequest("chat.completions", modelName, prompt, text, res, 200, "", stream)
+	recordRequest("chat.completions", modelName, prompt, text, res, 200, "", stream, captureClient(r))
 	if stream {
 		var usage map[string]int
 		if includeUsage {
 			usage = usageOf(prompt, text, res)
 		}
-		// 真流式已发出的不重发，只补尾巴；有 tools 时没走真流式，这里发全量。
-		// 思考链同理，且要在正文之前补——保持「先思考后回答」的顺序。
+		// Real streaming doesn't resend what's already sent, only flushes the tail; with
+		// tools there's no real streaming, so send the full amount here. The reasoning chain
+		// is the same, and must be flushed before the body -- to keep the "think first, then
+		// answer" order.
 		if res != nil && res.Reasoning != "" {
 			if rest := remainingOf(res.Reasoning, res.EmittedReasoning); rest != "" {
 				sse.SendReasoning(rest)
 			}
 		}
-		// 补尾巴要跟**实际发给客户端的内容**比。走了闸门时 res.Emitted 含围栏
-		// 原文，拿它比前缀会对不上，尾巴会整段丢掉。
+		// Flushing the tail must compare against **what was actually sent to the client**.
+		// When the gate was used, res.Emitted contains the raw fence, so comparing the prefix
+		// with it won't match and the whole tail is dropped.
 		if rest := remainingOf(text, sentText(res, gate)); rest != "" {
 			sse.SendContent(rest)
 		}
@@ -436,7 +475,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// usageOf 是 buildUsageWithReasoning 的便捷包装，res 可能为 nil。
+// usageOf is a convenience wrapper over buildUsageWithReasoning; res may be nil.
 func usageOf(prompt, text string, res *StreamResult) map[string]int {
 	r := ""
 	if res != nil {
@@ -445,8 +484,9 @@ func usageOf(prompt, text string, res *StreamResult) map[string]int {
 	return buildUsageWithReasoning(prompt, text, r, false)
 }
 
-// remainingText 返回最终文本里还没通过 onDelta 发出去的部分。
-// 真流式下通常只剩末尾一点或为空；没走真流式时 Emitted 为空，返回全文。
+// remainingText returns the part of the final text not yet sent via onDelta.
+// Under real streaming this is usually just a little at the end or empty; without real
+// streaming, Emitted is empty and the full text is returned.
 func remainingText(text string, res *StreamResult) string {
 	if res == nil {
 		return text
@@ -454,9 +494,9 @@ func remainingText(text string, res *StreamResult) string {
 	return remainingOf(text, res.Emitted)
 }
 
-// sentText 返回本次实际发给客户端的正文。
-// 没走围栏闸门时就是 deltaTracker 发出的那些；走了闸门时以闸门为准 ——
-// 闸门扣掉了围栏，跟 res.Emitted 不是同一份文本。
+// sentText returns the body actually sent to the client this time.
+// Without the fence gate it's what deltaTracker emitted; with the gate the gate is
+// authoritative -- the gate held back the fence, so it's not the same text as res.Emitted.
 func sentText(res *StreamResult, gate *toolFenceGate) string {
 	if gate != nil {
 		return gate.Sent()
@@ -467,7 +507,7 @@ func sentText(res *StreamResult, gate *toolFenceGate) string {
 	return res.Emitted
 }
 
-// remainingOf 返回 full 里还没发出去的尾巴。emitted 为空时返回全文。
+// remainingOf returns the tail of full not yet sent. Returns the full text when emitted is empty.
 func remainingOf(full, emitted string) string {
 	if emitted == "" {
 		return full
@@ -475,8 +515,9 @@ func remainingOf(full, emitted string) string {
 	if strings.HasPrefix(full, emitted) {
 		return full[len(emitted):]
 	}
-	// 前缀对不上（上游中途改写过），已发的收不回，不再补发以免重复。
-	logf("[stream] 收尾补发放弃：已发内容不是最终正文的前缀（已发 %d 字节，最终 %d 字节，公共前缀 %d 字节）",
+	// The prefix doesn't match (the upstream rewrote it midway); what was sent can't be taken
+	// back, so don't flush more, to avoid duplication.
+	logf("[stream] end-of-stream flush abandoned: sent content is not a prefix of the final body (sent %d bytes, final %d bytes, common prefix %d bytes)",
 		len(emitted), len(full), commonPrefixLen(full, emitted))
 	return ""
 }
@@ -552,17 +593,20 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	rid := "resp_" + randHex(16)
 	mid := "msg_" + randHex(12)
 
-	// Responses 流式协议要求先 response.output_item.added 声明 item，才能对它发
-	// output_text.delta；漏了 Codex 这类严格客户端会报 "OutputTextDelta without active
-	// item"。msgIndex/nextIdx 给每个 output item 分配序号，ensureMsg 惰性声明 message
-	// item（首个 delta 时才发，纯工具调用轮不发空 message）。
+	// The Responses streaming protocol requires declaring an item with
+	// response.output_item.added first, before output_text.delta can be sent for it; omitting
+	// it makes strict clients like Codex report "OutputTextDelta without active item".
+	// msgIndex/nextIdx assign a sequence number to each output item, and ensureMsg lazily
+	// declares the message item (sent only on the first delta, so a pure tool-call turn
+	// doesn't send an empty message).
 	msgIndex := -1
 	nextIdx := 0
 	var ensureMsg func()
 
-	// 流式要先把头和 response.created 发出去，才能边收边推 delta。
-	// 代价是一旦开了流 HTTP 状态码就改不了了，上游失败只能用 response.failed
-	// 事件告知 —— 跟 /v1/chat/completions 那条路的取舍一致。
+	// Streaming must send the headers and response.created first, before deltas can be pushed
+	// as they're received. The cost is that once the stream is open the HTTP status code
+	// can't be changed, and an upstream failure can only be signaled with a response.failed
+	// event -- the same tradeoff as the /v1/chat/completions path.
 	var writeEvent func(string, interface{})
 	var emitDelta func(string)
 	var gate *toolFenceGate
@@ -571,7 +615,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 	if stream {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("X-Accel-Buffering", "no") // 关掉反代对 SSE 的缓冲，见 sse.go
+		w.Header().Set("X-Accel-Buffering", "no") // turn off the reverse proxy's SSE buffering, see sse.go
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.WriteHeader(200)
 		flusher, _ := w.(http.Flusher)
@@ -622,14 +666,14 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 				"delta":         d,
 			})
 		}
-		// 跟 chat 那条路同一套围栏闸门：带 tools 时只放行确定不在围栏里的部分。
+		// The same fence gate as the chat path: with tools, only let through the part definitely not in a fence.
 		if len(tools) == 0 {
 			onDelta = emitDelta
 		} else {
 			gate = newToolFenceGate(emitDelta)
 			onDelta = gate.Push
 		}
-		// 这条路响应头一开始就发了，保活没有锁状态码的代价。
+		// On this path the response headers are sent at the start, so keepalive has no status-code-locking cost.
 		ka = startKeepalive(func() {
 			fmt.Fprint(w, ": ping\n\n")
 			if flusher != nil {
@@ -639,8 +683,9 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		onDelta = ka.guard(onDelta)
 	}
 
-	// onReasoning 传 nil：Responses API 有自己的 reasoning 事件形状，跟 chat 的
-	// reasoning_content 不通用，这条路目前不暴露思考链。
+	// Pass nil for onReasoning: the Responses API has its own reasoning event shape, which
+	// isn't interchangeable with chat's reasoning_content, so this path doesn't expose the
+	// reasoning chain for now.
 	var text string
 	var toolCalls []ToolCall
 	var res *StreamResult
@@ -656,7 +701,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		if downgraded {
 			status = 429
 		}
-		recordRequest("responses", modelName, prompt, "", res, status, err.Error(), stream)
+		recordRequest("responses", modelName, prompt, "", res, status, err.Error(), stream, captureClient(r))
 		if stream {
 			errObj := map[string]string{"message": err.Error()}
 			if downgraded {
@@ -679,8 +724,9 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ptl, ok := err.(*PromptTooLongError); ok {
-			// 明确报 400 而不是发出去让上游把用户的问题截掉 —— 那样客户端拿到的是
-			// 一个答非所问的 200，根本看不出请求其实没送到。
+			// Report 400 explicitly rather than send it and let the upstream truncate the
+			// user's question -- that way the client gets an off-the-point 200 and can't tell
+			// the request never really got through.
 			writeJSON(w, 400, map[string]interface{}{"error": map[string]string{
 				"message": ptl.Error(), "type": "invalid_request_error",
 				"code": "context_length_exceeded"}})
@@ -723,16 +769,16 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	recordRequest("responses", modelName, prompt, text, res, 200, "", stream)
+	recordRequest("responses", modelName, prompt, text, res, 200, "", stream, captureClient(r))
 	if stream {
-		// 补上闸门扣住、或前缀 diff 跳过的尾巴，再发终态事件。
+		// Flush the tail the gate held back or the prefix diff skipped, then send the terminal events.
 		if rest := remainingOf(text, sentText(res, gate)); rest != "" {
 			emitDelta(rest)
 		}
 		for _, item := range output {
 			switch item["type"] {
 			case "function_call":
-				// 工具调用 item 也要 added → done 包起来，Codex 才认。
+				// The tool-call item also has to be wrapped added -> done, or Codex won't recognize it.
 				idx := nextIdx
 				nextIdx++
 				writeEvent("response.output_item.added", map[string]interface{}{
@@ -749,7 +795,7 @@ func handleResponses(w http.ResponseWriter, r *http.Request) {
 					"type": "response.output_item.done", "output_index": idx, "item": item,
 				})
 			case "message":
-				ensureMsg() // 没有 delta 但有正文时，这里补声明 message item
+				ensureMsg() // when there was no delta but there is a body, declare the message item here
 				if cps, ok := item["content"].([]map[string]interface{}); ok {
 					for ci, cp := range cps {
 						writeEvent("response.output_text.done", map[string]interface{}{
